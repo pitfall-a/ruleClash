@@ -285,6 +285,24 @@ rule-providers:
     path: ./providers/foreign-nonai.mrs
     interval: 86400
 
+  # 个人 HomeWireGuard 内网规则：引用仓库对应文件 rule/WireGuard.list（classical text）
+  local-homewg:
+    type: http
+    behavior: classical
+    format: text
+    url: "https://gh-proxy.org/https://raw.githubusercontent.com/pitfall-a/ruleClash/refs/heads/main/rule/WireGuard.list"
+    path: ./providers/local-homewg.list
+    interval: 86400
+
+  # 个人美国专属规则：引用仓库对应文件 rule/USAexclusive.list（classical text）
+  local-us:
+    type: http
+    behavior: classical
+    format: text
+    url: "https://gh-proxy.org/https://raw.githubusercontent.com/pitfall-a/ruleClash/refs/heads/main/rule/USAexclusive.list"
+    path: ./providers/local-us.list
+    interval: 86400
+
 # ---------------------------------------------------------------------------
 # 4. 规则（首条命中即停止）
 # ---------------------------------------------------------------------------
@@ -321,13 +339,13 @@ rules:
   - RULE-SET,ads,🛑 广告拦截
 
   # ======================== 3. 个人/特殊（含内网） ============================
-  # 3.1 HomeWireGuard 内网：必须在 private-ip 之前，否则会被通用内网直连抢先匹配。
-  - IP-CIDR,10.13.13.0/24,🏠 HomeWireGuard,no-resolve
-  - IP-CIDR6,fd42:42:42::/48,🏠 HomeWireGuard,no-resolve
+  # 3.1 HomeWireGuard 内网规则来自 rule/WireGuard.list（配置只引用文件），
+  #     必须在 private-ip 之前，否则会被通用内网直连抢先匹配。
+  - RULE-SET,local-homewg,🏠 HomeWireGuard
   # 3.2 自建/个人站点直连（DOMAIN-SUFFIX 已包含 pc.pitfallok.xyz）→ 直接写 DIRECT。
   - DOMAIN-SUFFIX,pitfallok.xyz,DIRECT
-  # 3.3 其他个人特殊出口：Google Voice 走美国专属组。
-  - DOMAIN,voice.google.com,🇺🇸 美国专属
+  # 3.3 美国专属规则来自 rule/USAexclusive.list（配置只引用文件）→ 🇺🇸 美国专属。
+  - RULE-SET,local-us,🇺🇸 美国专属
   # 3.4 基础内网/保留地址 → 直接写 DIRECT。
   - RULE-SET,private-site,DIRECT
   - RULE-SET,private-ip,DIRECT,no-resolve

@@ -38,9 +38,9 @@
 2. **广告拦截** → `🛑 广告拦截`
    - 上游 `category-ads-all`（916 条）
 3. **个人/特殊（含内网）**
-   - `10.13.13.0/24`、`fd42:42:42::/48` → `🏠 HomeWireGuard`（`no-resolve`）
+   - HomeWireGuard 内网规则来自 [`rule/WireGuard.list`](rule/WireGuard.list)（`10.13.13.0/24`、`fd42:42:42::/48`，`no-resolve`）→ `🏠 HomeWireGuard`；配置只引用该文件
    - 自建 `pitfallok.xyz`（含 `pc.`）→ 直接写 `DIRECT`
-   - `voice.google.com` → `🇺🇸 美国专属`
+   - 美国专属规则来自 [`rule/USAexclusive.list`](rule/USAexclusive.list)（`voice.google.com`）→ `🇺🇸 美国专属`；配置只引用该文件
    - 基础内网/保留地址（上游 `private`）→ 直接写 `DIRECT`
 4. **国内直连** → `🇨🇳 国内直连`
    - 国内域名 + 国内 IP 属于同一类；国内 AI（DeepSeek、豆包、Kimi、通义、智谱等）不设 AI 规则，走这里或默认出口正常流量
@@ -65,7 +65,7 @@
    mihomo -t -d <配置所在目录> -f config.local.yaml
    ```
 
-- 规则集使用 MetaCubeX `meta` 分支的 MRS（`behavior: domain/ipcidr`），由 Mihomo 运行时经 `gh-proxy.org` 拉取并自动更新。
+- 规则集使用 MetaCubeX `meta` 分支的 MRS（`behavior: domain/ipcidr`），由 Mihomo 运行时经 `gh-proxy.org` 拉取并自动更新；`local-homewg`、`local-us` 两个 classical text 规则集分别引用仓库的 `rule/WireGuard.list`、`rule/USAexclusive.list`。
 - `♻️ 自动选择` 使用 `url-test`，`tolerance: 600ms`、`timeout: 5000ms`、`expected-status: 204`、`lazy: true`、`max-failed-times: 2`。
 - 新增规则集 `foreign-nonai` 读取 MetaCubeX `geolocation-!cn.mrs`；最终规则 `MATCH,🐟 漏网之鱼`。
 
@@ -75,7 +75,7 @@
 - 规则直接复用上游：
   - MetaCubeX YAML（`clash-domain:` / `clash-ipcidr:`）：AI、Apple Intelligence、hCaptcha、广告、private、国内 IP、国外非 AI `geolocation-!cn`；
   - 国内域名：ACL4SSR `ChinaDomain.list`（734 条，轻量稳定；MetaCubeX 的 11 万条 `cn.yaml` 在 subconverter 默认下载超时下会偶发失败）。
-  - 个人规则与 AI 共享校验为内联 `[]` 规则；`[]FINAL` 生成 `MATCH,🐟 漏网之鱼`。
+  - HomeWireGuard 与美国专属的具体规则分别引用仓库中的 `rule/WireGuard.list`、`rule/USAexclusive.list`；AI 共享校验为内联 `[]` 规则；`[]FINAL` 生成 `MATCH,🐟 漏网之鱼`。
 - 与原生模板差异：subconverter 生成的 IP 规则不带 `no-resolve`；输出组只保留转换器支持的 `interval`/`tolerance` 字段，原生模板中的 `expected-status`/`lazy`/`max-failed-times` 不经过转换器。
 
 ## 节点筛选约定

@@ -111,9 +111,9 @@
 1. **海外 AI** → `🤖 AI`：`ai-overseas`、`ai-ru`、`ai-apple-intelligence` + hCaptcha/Cloudflare/WorkOS 共享校验；
 2. **广告拦截** → `🛑 广告拦截`：`category-ads-all`；
 3. **个人/特殊**：
-   - HomeWireGuard 内网 → `🏠 HomeWireGuard`（`no-resolve`）；
+   - HomeWireGuard 内网规则来自 `rule/WireGuard.list`（`no-resolve`），配置只引用文件 → `🏠 HomeWireGuard`；
    - 自建 `pitfallok.xyz` → 直接写 `DIRECT`；
-   - `voice.google.com` → `🇺🇸 美国专属`；
+   - 美国专属规则来自 `rule/USAexclusive.list`（`voice.google.com`），配置只引用文件 → `🇺🇸 美国专属`；
    - 基础内网 `private` → 直接写 `DIRECT`；
 4. **国内直连** → `🇨🇳 国内直连`：国内域名 + 国内 IP；
 5. **国外非 AI** → `🌍 国外非AI`：MetaCubeX `geolocation-!cn`（约 27,278 条非中国站点/服务），位于国内直连之后、最终兜底之前；AI、广告、个人、国内已在前面的规则先行命中。
@@ -133,7 +133,7 @@
   - `clash-domain:` MetaCubeX YAML：`category-ai-!cn`、`category-ai-ru`、`apple-intelligence`、`hcaptcha`、`category-ads-all`、`private`、`geolocation-!cn`（国外非 AI）；
   - `clash-ipcidr:` MetaCubeX YAML：`private`、`geoip/cn`；
   - 国内域名：ACL4SSR `ChinaDomain.list`（734 条，轻量稳定；MetaCubeX 的 11 万条 `cn.yaml` 实测在 subconverter 默认下载超时下会偶发失败，故该链路不用它）；
-  - 个人规则与 AI 共享校验为内联 `[]` 规则；末尾 `ruleset=🐟 漏网之鱼,[]FINAL` 生成 `MATCH,🐟 漏网之鱼`。
+  - HomeWireGuard 与美国专属具体规则分别引用仓库文件 `rule/WireGuard.list`、`rule/USAexclusive.list`；AI 共享校验为内联 `[]` 规则；末尾 `ruleset=🐟 漏网之鱼,[]FINAL` 生成 `MATCH,🐟 漏网之鱼`。
 - 与原生模板差异：subconverter 输出的 IP 规则不带 `no-resolve`；输出的 url-test 组只保留其支持的 `interval`/`tolerance` 字段，`expected-status`/`lazy`/`max-failed-times` 等原生细项不经过转换器。核心分流目标、9 个策略组、节点筛选正则与 600ms 迟滞一致。
 
 ---
@@ -152,14 +152,14 @@
   - `🏠 HomeWireGuard=[WireGuard-Home, WireGuard-US]`；
   - `🇺🇸 美国专属=[美国-家宽-01, 美国-机房-01]`；
   - `🇨🇳 国内直连=[DIRECT]`；`🛑 广告拦截=[REJECT, DIRECT]`；自建/内网规则直接目标 `DIRECT`。
-- 规则集加载：10/10 成功，其中 `foreign-nonai`（`geolocation-!cn`）27,278 条。
+- 规则集加载：12/12 成功，其中 `foreign-nonai`（`geolocation-!cn`）27,278 条，本地文件规则集 `local-homewg=2`、`local-us=1`（分别来自 `rule/WireGuard.list`、`rule/USAexclusive.list`）。
 - **82/82 条路由分类断言通过**：海外 AI/Apple/共享校验进 `🤖 AI`；国内 AI 正常进 `🇨🇳 国内直连`；广告进 `🛑 广告拦截`；HomeWireGuard/美国专属进各自组，自建与内网直连目标为 `DIRECT`；`github.com`、`www.google.com` 等国外非 AI 进 `🌍 国外非AI`；未列出的 `example.com` 由 `MATCH` 进 `🐟 漏网之鱼`。日志无 error。
 - 代表性日志：
   - `api.openai.com` → `RuleSet(ai-overseas) using 🤖 AI[美国-家宽-01]`
   - `hcaptcha.com` → `RuleSet(edge-hcaptcha) using 🤖 AI[美国-家宽-01]`
   - `api.deepseek.com` → `RuleSet(cn-site) using 🇨🇳 国内直连[DIRECT]`
-  - `10.13.13.5` → `IPCIDR(10.13.13.0/24) using 🏠 HomeWireGuard[WireGuard-Home]`
-  - `voice.google.com` → `Domain(voice.google.com) using 🇺🇸 美国专属[美国-家宽-01]`
+  - `10.13.13.5` → `RuleSet(local-homewg) using 🏠 HomeWireGuard[WireGuard-Home]`（规则来自 `rule/WireGuard.list`）
+  - `voice.google.com` → `RuleSet(local-us) using 🇺🇸 美国专属[美国-家宽-01]`（规则来自 `rule/USAexclusive.list`）
   - `github.com` → `RuleSet(foreign-nonai) using 🌍 国外非AI[美国-家宽-01]`
   - `www.google.com` → `RuleSet(foreign-nonai) using 🌍 国外非AI[美国-家宽-01]`
   - `example.com` → `Match using 🐟 漏网之鱼[美国-家宽-01]`
