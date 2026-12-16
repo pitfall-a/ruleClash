@@ -11,16 +11,19 @@
 
 1. **旧配置核心问题**：AI 覆盖严重不足且不在优先级上；本地手抄公开规则维护量大；存在过期未引用副本；旧 `config.ini` 已不能代表新目标。
 2. **活跃上游选择**：`MetaCubeX/meta-rules-dat` 的 `meta` 分支持续更新，提供现成 MRS/YAML 与细粒度 AI 分类；`blackmatrix7/ios_rule_script` 已归档不宜作长期主源；`ACL4SSR/ACL4SSR` 仍活跃，其配置风格（图标、策略组命名）仍是成熟参考。
-3. **最终交付两条同口径链路**：
+3. **最终交付三条同口径链路**：
+   - [`mihomo/substore-profile.yaml`](../mihomo/substore-profile.yaml)：**推荐**，Sub-Store 托管版原生模板；仓库只提供规则/分组/隐藏池，Sub-Store 把 `clash` 组合节点注入 `proxies:`，对外只暴露 Sub-Store 输出链接；
    - [`config.ini`](../config.ini)：现有 ACL4SSR / subconverter 订阅转换链路，已重写；
    - [`mihomo/config.example.yaml`](../mihomo/config.example.yaml)：原生 Mihomo 模板，已同步。
 4. **两条链路最终都是 9 个顶层图标策略组 + 24 个「地区 × 家宽/非家宽」子池**：
    顶层为 `🚀 节点选择`、`♻️ 自动选择`、`🤖 AI`（含原 AI-EDGE 规则）、`🌍 国外非AI`、`🏠 HomeWireGuard`、`🇺🇸 美国专属`、`🇨🇳 国内直连`、`🛑 广告拦截`、`🐟 漏网之鱼`；自建站点/基础内网规则直接写 `DIRECT`。
    - 原生 Mihomo：24 个子池全部 `hidden: true`，主界面只显示 9 个顶层组；子池只在 `🚀 节点选择`（全部 24 个）、`🤖 AI`（11 个明确地区家宽池）、`🇺🇸 美国专属`（美国家宽 + 美国非家宽）内部可选。
+   - Sub-Store 托管版：同样是原生 YAML，24 个子池 `hidden: true` 生效；节点由 Sub-Store 注入顶层 `proxies:`，WireGuard 不再经过 subconverter 二次解析。
    - `config.ini`：同样 9 个顶层组 + 24 个 url-test 池，并嵌套引用；但 subconverter `v0.9.0` 源码不支持 `hidden` 字段，生成的 YAML 中 24 个池仍是可见策略组（共 33 个 `proxy-groups` 项）。要真正隐藏子池必须使用原生 Mihomo 模板。
 5. **验证结果**：
    - 原生模板通过 Mihomo `-t` 与 28 个模拟节点运行时测试：9 个顶层 Selector/URLTest 组 + 24 个 `hidden: true` 的 URLTest 子池；`🚀 节点选择` 含 24 个子池候选，`🤖 AI` 仅含 11 个家宽子池，`🇺🇸 美国专属` 仅含美国家宽/非家宽两个子池；`♻️ 自动选择` 含 24 个普通节点；香港/WireGuard 不进入任何普通池。路由规则未变，之前 82/82 分类断言全部覆盖。
    - 新 `config.ini` 用 subconverter `v0.9.0` 本地生成成功：约 0.1–2s、0 warning/error，产出 **33 个 `proxy-groups` 项（9 顶层 + 24 子池）+ 34,701 条规则**；三个上层选择器的嵌套引用断言通过，生成 YAML 通过 Mihomo `-t`。
+   - **Armbian Sub-Store 已升级并部署**：后端由 2.20.48 升级到 `2.44.52`；修复数据挂载到 `./data:/opt/app/data`；创建 `mihomoConfig` 文件 `ruleClash`（远程模板 + Add Proxies From Subscription Operator，sourceName=`clash`）。实际输出 203 个节点（含 1 个字段完整的 WireGuard）、9 个顶层组 + 24 个隐藏子池、12 个 rule-providers、21 条规则引用；通过 Mihomo `-t`，用模拟节点验证运行时结构通过。
 6. **旧的手工规则文件未删除**：`rule/*.list` 与 `itvlist.txt` 仅保留作回滚，已不被新 `config.ini` 引用。
 
 ---
@@ -142,6 +145,17 @@
   - subconverter 不支持 `hidden`，转换结果里 24 个子池会作为策略组出现（9 顶层 + 24 池 = 33 个 `proxy-groups` 项），但上层选择器已嵌套引用它们；要真正隐藏子池需使用原生模板；
   - subconverter 输出的 IP 规则不带 `no-resolve`；输出的 url-test 组只保留其支持的 `interval`/`tolerance` 字段，`expected-status`/`lazy`/`max-failed-times` 等原生细项不经过转换器。
 
+### 4.5 Sub-Store 托管版（推荐，已部署）
+
+- 仓库新增 `mihomo/substore-profile.yaml`：由 `mihomo/config.example.yaml` 派生，删除 `proxy-providers` 占位段；`♻️ 自动选择`、`🏠 HomeWireGuard`、24 个隐藏子池改用 `include-all-proxies: true`，其余 9 个顶层组、规则集、`rule/*.list` 引用与原生直连版一致。
+- Armbian 上的 Sub-Store（Docker `xream/sub-store:latest`，后端 `2.44.52`）中创建文件：
+  - name=`ruleClash`，displayName=`ruleClash 原生配置`，type=`mihomoConfig`，sourceType=`remote`，`noCache=true`，`includeUnsupportedProxy=true`；
+  - 远程模板 URL：经 `gh-proxy.org` 指向仓库 `mihomo/substore-profile.yaml`（Sub-Store 内置下载器直连 GitHub raw 会 8s 超时，经 gh-proxy 正常）；
+  - 操作符：`Add Proxies From Subscription Operator`，`sourceType=collection`、`sourceName=clash`、`includeUnsupportedProxy=true`、`position=replace`。
+- 客户端输出链接：`<SUB_STORE_BASE>/api/file/ruleClash?noCache=true`（`SUB_STORE_BASE` 含 API 密钥路径，属于机密；模板本身公开无密钥）。
+- 规则唯一来源仍是仓库：修改模板或 `rule/*.list` 并推送后，Sub-Store 下次拉取远程模板/或客户端刷新即生效；节点来自 Sub-Store 内部 `clash` 组合。
+- 升级时发现旧 compose 挂载 `./data:/opt/app/data/subStore` 为空目录，真实数据位于容器可写层；已从旧容器复制 `root.json`、`sub-store.json` 到宿主机 `data/`，把挂载改为 `./data:/opt/app/data` 并重建容器。旧容器数据完整备份在 `/volume1/docker/subStore/backup-20261216-202537/`，旧镜像已标记 `xream/sub-store:rollback-20251207`。
+
 ---
 
 ## 五、验证结果
@@ -184,7 +198,20 @@
   - 所有规则目标都存在对应策略组或内建策略。
 - 生成的 YAML 通过 Mihomo `-t` 校验。
 
-### 5.3 未验证/边界
+### 5.3 Sub-Store 托管版 + Armbian 部署
+
+- 升级前备份校验：`root.json`、`sub-store.json`、`root_1783610467571.json` 的 SHA-256 全部 OK；旧镜像回滚标签可用。
+- 升级后容器 `xream/sub-store:latest`（后端 `2.44.52`）运行正常；API 校验 4 个单条订阅、1 个组合订阅均保留；`clash` 组合输出仍为 203 个节点，其中 WireGuard 1 个（`🏡 回家 WireGuard`，字段含 `private-key/public-key/pre-shared-key/ip/ipv6/mtu/udp/remote-dns-resolve/dialer-proxy` 等）。
+- Sub-Store 文件 `ruleClash` 创建/校验通过：真实请求 `/api/file/ruleClash?noCache=true` 返回 HTTP 200、约 96KB 的完整 YAML：
+  - 顶层键包含 `proxies`、`proxy-groups`、`rule-providers`、`rules`、`dns` 等，无 `proxy-providers` 占位；
+  - `proxies` 203 个节点（hysteria2 43、vless 71、anytls 28、trojan 60、wireguard 1）；
+  - `proxy-groups` 33 项（9 顶层 + 24 `hidden: true` 子池），26 处 `include-all-proxies: true`；
+  - 12 个 `rule-providers`、21 条规则引用，末条 `MATCH,🐟 漏网之鱼`；
+  - 生成配置通过 Mihomo `v1.19.35 -t`。
+- 为避免真实流量打到节点，运行时用合成节点 + 缓存规则源验证 Sub-Store 模板变体：12/12 rule-providers 加载（条数与上游一致：ads 916、ai-overseas 239、ai-ru 14、apple-intelligence 5、hcaptcha 3、cn-site 110177、cn-ip 5431、foreign-nonai 27278、private-site 132、private-ip 28、local-homewg 2、local-us 1）；`include-all-proxies` 成功消费注入的顶层节点；9 个顶层组 + 24 个隐藏 URLTest 子池结构、AI 11 个家宽池、美国专属两个美国池、HomeWireGuard 仅匹配 WireGuard、自动选择排除香港/WG 均通过。`♻️ 自动选择` 成员经 Mihomo 排序，成员集合与 24 个普通节点一致。
+- 验证期间曾遇到 `gh-proxy.org` 对并发规则 MRS 拉取短时返回 EOF；单次 curl 及使用已缓存规则源均正常，属于镜像网络波动，重试/客户端刷新即可。
+
+### 5.4 未验证/边界
 
 - 未使用你的真实订阅、真实 sub.v1.mk 服务与真实节点跑端到端；实际节点命名/地区/家宽分类覆盖率与真实代理连通性需在真实订阅确认。
 - 上游为滚动数据，条数与规则内容可能变化。

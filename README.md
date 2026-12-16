@@ -2,8 +2,9 @@
 
 个人 Clash / Mihomo 规则配置仓库。
 
-当前方案采用 **海外 AI 优先 + 成熟 ACL4SSR 风格图标/策略组**：公开规则复用活跃上游；仓库只保留个人站点、自建服务、特殊出口与少量 AI 共享校验。仓库同时维护两条同口径入口：
+当前方案采用 **海外 AI 优先 + 成熟 ACL4SSR 风格图标/策略组**：公开规则复用活跃上游；仓库只保留个人站点、自建服务、特殊出口与少量 AI 共享校验。仓库同时维护三条同口径入口：
 
+- **推荐：Sub-Store 托管版**：`mihomo/substore-profile.yaml` 由 Sub-Store 的「Mihomo 配置」文件读取，自动注入 `clash` 组合订阅的节点，对外只暴露 Sub-Store 输出链接
 - **现有订阅转换链路**：`config.ini`（ACL4SSR / subconverter 外部配置，已按新结构重写）
 - **原生 Mihomo 链路**：`mihomo/config.example.yaml`
 
@@ -50,7 +51,31 @@
    - 上游 MetaCubeX `geolocation-!cn`（约 27,278 条非中国站点/服务）；AI、广告、个人、国内直连已在前面的规则先行匹配，这里承接 Google、GitHub、YouTube 等剩余国外非 AI 流量
 6. **漏网之鱼** → `🐟 漏网之鱼`（默认 `🚀 节点选择` → 默认 `♻️ 自动选择`）
 
-## 两条入口与规则来源
+## 三条入口与规则来源
+
+### 推荐：Sub-Store 托管版：[mihomo/substore-profile.yaml](mihomo/substore-profile.yaml)
+
+规则与策略组仍以本仓库为唯一来源；Sub-Store 只负责聚合节点并注入配置，不再经过 subconverter。
+
+```text
+仓库 mihomo/substore-profile.yaml（公开，无密钥）
+        │ 远程 source URL
+        ▼
+Sub-Store 文件 ruleClash（类型 mihomoConfig / Mihomo 配置）
+        ├─ 远程模板：仓库 substore-profile.yaml
+        ├─ 操作符：Add Proxies From Subscription Operator
+        │            sourceType=collection, sourceName=clash,
+        │            includeUnsupportedProxy=true, position=replace
+        └─ 输出：<SUB_STORE_BASE>/api/file/ruleClash?noCache=true
+        ▼
+Mihomo 客户端导入该链接：完整原生 YAML（203 个节点 + 规则 + 9 顶层组 + 24 隐藏子池）
+```
+
+- 模板不含 `proxy-providers`；所有策略组和隐藏子池用 `include-all-proxies: true` 读取 Sub-Store 注入到顶层 `proxies:` 的节点；
+- 节点、分组、规则全在同一个原生 YAML 中，`hidden: true` 生效，WireGuard 由 Sub-Store 输出后直接交给 Mihomo 原生解析；
+- 修改仓库的 `mihomo/substore-profile.yaml`、`rule/*.list` 或所引用的上游规则后，Sub-Store 下一次拉取远程模板（已设置 `noCache: true`）/客户端刷新即生效；
+- **真实输出链接带 Sub-Store API 密钥，等同密码**：只放客户端私有配置，不要提交到仓库、截图或公开分享。仓库模板和 rule 文件不含任何密钥；
+- 当前 Armbian 实例已升级到 Sub-Store `2.44.52` 并创建好 `ruleClash` 文件；升级时已修复数据持久化挂载（`./data:/opt/app/data`），备份在 `/volume1/docker/subStore/backup-20261216-202537/`。
 
 ### 原生 Mihomo：[mihomo/config.example.yaml](mihomo/config.example.yaml)
 
@@ -97,6 +122,7 @@
 | --- | --- |
 | `config.ini` | 现有 ACL4SSR / subconverter 外部配置（9 个顶层组 + 24 个嵌套池；受转换器限制池仍可见） |
 | `mihomo/config.example.yaml` | 原生 Mihomo 模板（9 个可见顶层组 + 24 个 `hidden: true` 子池） |
+| `mihomo/substore-profile.yaml` | Sub-Store 托管版模板：无 `proxy-providers`，节点由 Sub-Store 注入，仓库只提供规则/分组/隐藏池 |
 | `docs/AI规则审查与重构.md` | 现状审计、上游调研、设计决策、验证记录与风险 |
 | `rule/*.list`、`itvlist.txt` | 旧版手工规则与无关 IPTV 历史文件，已不被新配置引用；仅保留作回滚 |
 | `.gitignore` | 忽略本地订阅地址、运行缓存与下载的规则/节点 |
