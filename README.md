@@ -7,26 +7,28 @@
 - **现有订阅转换链路**：`config.ini`（ACL4SSR / subconverter 外部配置，已按新结构重写）
 - **原生 Mihomo 链路**：`mihomo/config.example.yaml`
 
-两条入口都只生成 9 个清晰策略组，**不再展示任何地区/家宽/非家宽节点池**。
+两条入口都只有 **9 个顶层图标策略组**；「地区 × 家宽/非家宽」池作为**嵌套子池**存在，供 `🚀 节点选择`、`🤖 AI`、`🇺🇸 美国专属` 内部选择，不单独平铺在顶层。
+
+> 重要区别：**原生 Mihomo 模板**用 `hidden: true` 真正隐藏 24 个子池（主界面只看到 9 个顶层组）；**subconverter 不支持 hidden 字段**，因此经 `config.ini` 转换出的 YAML 中这 24 个池仍会作为策略组出现，但同样已挂到三个上层选择器内部。
 
 ## 策略组（共 9 个）
 
 | 图标策略组 | 类型 | 说明 |
 | --- | --- | --- |
-| `🚀 节点选择` | select | 默认出口选择器；选项 `[♻️ 自动选择, DIRECT]`，默认自动选择 |
+| `🚀 节点选择` | select | 默认出口选择器；选项 `[♻️ 自动选择, 全部 24 个隐藏/嵌套池, DIRECT]`，默认自动选择 |
 | `♻️ 自动选择` | url-test | 自动选择全部普通节点，排除 WireGuard 与香港；300s 复测、`tolerance: 600ms` |
-| `🤖 AI` | select | 只列出**家宽节点**（名称含 `家宽/家庭/住宅/residential/home/broadband/ISP`），排除 WireGuard 与香港；手动固定一个节点并持久化，不自动切换、不跨地区。**AI 共享周边（原 AI-EDGE）规则直接包含在本组** |
+| `🤖 AI` | select | 只在 11 个明确地区的「地区-家宽」子池中手选；池内在同地区家宽节点间按 600ms 迟滞切换，不跨地区。**AI 共享周边（原 AI-EDGE）规则直接包含在本组** |
 | `🌍 国外非AI` | select | 承接可识别的国外非 AI 流量（上游 `geolocation-!cn`）；选项 `[🚀 节点选择, ♻️ 自动选择, DIRECT]`，默认跟随 `🚀 节点选择` |
 | `🏠 HomeWireGuard` | select | 个人 Home WireGuard 内网节点，按 `WireGuard / WG` 筛选 |
-| `🇺🇸 美国专属` | select | 个人特殊出口（Google Voice 等），美国普通节点，排除 WireGuard 与香港 |
+| `🇺🇸 美国专属` | select | 个人特殊出口（Google Voice 等）：内部选 `🇺🇸 美国-家宽` / `🇺🇸 美国-非家宽` 子池 |
 | `🇨🇳 国内直连` | select | 国内域名与国内 IP，`DIRECT` |
 | `🛑 广告拦截` | select | 默认 `REJECT`，可在客户端改选 `DIRECT` |
 | `🐟 漏网之鱼` | select | 最终兜底；选项 `[🚀 节点选择, ♻️ 自动选择, DIRECT]`，默认跟随 `🚀 节点选择` |
 
 - **图标清晰**：每个策略组都有语义化 emoji 前缀，参考活跃 ACL4SSR 模板的图标/分组习惯；原生模板同时保留地区识别正则用于节点筛选。
-- **不再展示家宽/非家宽分组**：家宽仅作为 `🤖 AI` 的候选筛选条件；非家宽与家宽都统一参与 `♻️ 自动选择` 自动测速，不生成 `*-家宽`、`*-非家宽` 策略组。
-- **AI 稳定**：`🤖 AI` 是手动 `select`，你选定某个家宽节点后由 Mihomo 持久化，不参与自动测速、不跨地区跳转；需要换节点时手动切换。
-- **迟滞切换**：`♻️ 自动选择` 是唯一 url-test 组。只有当前节点不可用，或最优节点比当前节点快超过 **600ms** 时才切换，稍快不换。节点名/城市等地区词仅用于识别 AI 候选、美国专属等筛选。
+- **地区 × 类型合并池（24 个）**：美国、日本、新加坡、英国、加拿大、澳大利亚、德国、法国、荷兰、韩国、台湾、其他 各分「家宽 / 非家宽」。它们嵌套在 `🚀 节点选择`（全部 24 个）、`🤖 AI`（11 个明确地区家宽池）、`🇺🇸 美国专属`（美国家宽 + 美国非家宽）内部；原生模板中全部 `hidden: true`，不作为独立顶层展示。
+- **AI 稳定**：`🤖 AI` 先在隐藏的 11 个地区-家宽池中手选并持久化；选定后只在该地区-家宽池内按 600ms 迟滞切换，不自动跨地区。
+- **迟滞切换**：`♻️ 自动选择` 与各隐藏池均为 `url-test`，`tolerance: 600ms`；只有当前节点不可用，或最优节点比当前节点快超过 **600ms** 时才切换，稍快不换。
 
 ## 规则大类（首条命中）
 
@@ -68,30 +70,33 @@
 - 规则集使用 MetaCubeX `meta` 分支的 MRS（`behavior: domain/ipcidr`），由 Mihomo 运行时经 `gh-proxy.org` 拉取并自动更新；`local-homewg`、`local-us` 两个 classical text 规则集分别引用仓库的 `rule/WireGuard.list`、`rule/USAexclusive.list`。
 - `♻️ 自动选择` 使用 `url-test`，`tolerance: 600ms`、`timeout: 5000ms`、`expected-status: 204`、`lazy: true`、`max-failed-times: 2`。
 - 新增规则集 `foreign-nonai` 读取 MetaCubeX `geolocation-!cn.mrs`；最终规则 `MATCH,🐟 漏网之鱼`。
+- 原生模板中 24 个子池带 `hidden: true`，主界面只显示 9 个顶层组；子池名称与成员规则见模板的“隐藏节点池”区。
 
 ### 现有 ACL4SSR / subconverter：[config.ini](config.ini)
 
 - 直接沿用你现有 subconverter / sub.v1.mk 订阅转换流程；`config.ini` 已重写，不再引用旧的 nodeSelect/微软/媒体等列表。
+- 组结构与原生模板一致：9 个顶层组 + 24 个 url-test 池；`🚀 节点选择`、`🤖 AI`、`🇺🇸 美国专属` 通过 `[]组名` 引用这些池。
 - 规则直接复用上游：
   - MetaCubeX YAML（`clash-domain:` / `clash-ipcidr:`）：AI、Apple Intelligence、hCaptcha、广告、private、国内 IP、国外非 AI `geolocation-!cn`；
   - 国内域名：ACL4SSR `ChinaDomain.list`（734 条，轻量稳定；MetaCubeX 的 11 万条 `cn.yaml` 在 subconverter 默认下载超时下会偶发失败）。
   - HomeWireGuard 与美国专属的具体规则分别引用仓库中的 `rule/WireGuard.list`、`rule/USAexclusive.list`；AI 共享校验为内联 `[]` 规则；`[]FINAL` 生成 `MATCH,🐟 漏网之鱼`。
-- 与原生模板差异：subconverter 生成的 IP 规则不带 `no-resolve`；输出组只保留转换器支持的 `interval`/`tolerance` 字段，原生模板中的 `expected-status`/`lazy`/`max-failed-times` 不经过转换器。
+- 与原生模板差异：
+  - subconverter 源码/`v0.9.0` 不支持 `hidden` 字段，因此 24 个子池在转换结果中仍是可见策略组（共 33 个 `proxy-groups` 项），但已被三个上层选择器嵌套引用；要**真正不显示子池**请使用原生 Mihomo 模板；
+  - 生成的 IP 规则不带 `no-resolve`；输出组只保留 `interval`/`tolerance` 等字段，`expected-status`/`lazy`/`max-failed-times` 不经过转换器。
 
 ## 节点筛选约定
 
-- **香港整体剔除**：`♻️ 自动选择`、`🤖 AI`、`🇺🇸 美国专属` 均排除 `香港/港/🇭🇰/HK/Hong Kong/HongKong`；不生成香港组。
+- **香港整体剔除**：`♻️ 自动选择`、所有节点池均排除 `香港/港/🇭🇰/HK/Hong Kong/HongKong`；不生成香港池，AI 也没有香港池。
 - **WireGuard 隔离**：普通自动选择与 AI 均排除 `WireGuard/WG`；个人节点只进入 `🏠 HomeWireGuard`。
-- **AI 家宽候选**：名称含 `家宽 / 家庭 / 住宅 / residential / home / broadband / ISP`，且不含上述排除项；所有地区（含其他地区）均可作为候选，由你手动选择固定节点。
-- **地区识别**：支持中文、英文、国旗/ISO 代码及常见城市名（美国/日本/新加坡/英国/加拿大/澳大利亚/德国/法国/荷兰/韩国/台湾等）；仅用于筛选，不生成地区策略组。
-- 若你的订阅命名不同，在 `🤖 AI` 与 `🇺🇸 美国专属` 的 `filter/exclude-filter`（原生）或对应 `custom_proxy_group` 正则（config.ini）中补充关键字即可。
+- **家宽/非家宽识别**：家宽=名称含 `家宽/家庭/住宅/residential/home/broadband/ISP`；非家宽=同地区中不含这些关键字的节点（机房/专线/未标注）。其他地区 = 不含 11 个明确地区且不含香港的节点。`🌏 其他-家宽` 不进入 AI，避免混合国家自动漂移。
+- **地区识别**：支持中文、英文、国旗/ISO 代码及常见城市名；若订阅命名不同，在对应池的 `filter/exclude-filter`（原生）或 `custom_proxy_group` 正则（config.ini）中补充即可。
 
 ## 文件说明
 
 | 路径 | 说明 |
 | --- | --- |
-| `config.ini` | 现有 ACL4SSR / subconverter 外部配置（已同步新结构，9 个策略组） |
-| `mihomo/config.example.yaml` | 原生 Mihomo 模板（同口径 9 个策略组） |
+| `config.ini` | 现有 ACL4SSR / subconverter 外部配置（9 个顶层组 + 24 个嵌套池；受转换器限制池仍可见） |
+| `mihomo/config.example.yaml` | 原生 Mihomo 模板（9 个可见顶层组 + 24 个 `hidden: true` 子池） |
 | `docs/AI规则审查与重构.md` | 现状审计、上游调研、设计决策、验证记录与风险 |
 | `rule/*.list`、`itvlist.txt` | 旧版手工规则与无关 IPTV 历史文件，已不被新配置引用；仅保留作回滚 |
 | `.gitignore` | 忽略本地订阅地址、运行缓存与下载的规则/节点 |
