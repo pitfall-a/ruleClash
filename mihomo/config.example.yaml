@@ -2,9 +2,9 @@
 # ruleClash · AI-first Mihomo profile
 # ----------------------------------------------------------------------------
 # 设计原则（参考成熟 ACL4SSR 图标/分组惯例；分类少、AI 稳定优先）：
-#   1. 策略组只有 10 个，全部带清晰图标；不再展示具体「地区-家宽/非家宽」策略组。
+#   1. 策略组只有 9 个，全部带清晰图标；不再展示具体「地区-家宽/非家宽」策略组。
 #      🚀 节点选择、♻️ 自动选择、🤖 AI、🏠 HomeWireGuard、🇺🇸 美国专属、
-#      🌍 国外非AI、🏡 自建直连、🇨🇳 国内直连、🛑 广告拦截、🐟 漏网之鱼。
+#      🌍 国外非AI、🇨🇳 国内直连、🛑 广告拦截、🐟 漏网之鱼；自建/内网直接写 DIRECT。
 #   2. 海外 AI + 独立 Apple Intelligence 排最前，AI 共享周边（hCaptcha/Cloudflare/WorkOS）
 #      直接包含在 AI 规则内，共用 🤖 AI 组，不再单列 AI-EDGE 策略组。
 #   3. 国内 AI 走正常流量；国内域名/IP 同类；国外非 AI 走 🌍 国外非AI；
@@ -136,26 +136,20 @@ proxy-groups:
     filter: "(?i)美国|美國|🇺🇸|\\bus\\b|\\busa\\b|United States|洛杉矶|圣何塞|西雅图|纽约|达拉斯|芝加哥|硅谷|波特兰|俄勒冈|凤凰城|拉斯维加斯|圣克拉拉|费利蒙"
     exclude-filter: "(?i)wireguard|\\bwg\\b|香港|港|🇭🇰|\\bhk\\b|Hong\\s*Kong|HongKong"
 
-  # 7) 个人/内网直连：默认 DIRECT。
-  - name: 🏡 自建直连
-    type: select
-    proxies:
-      - DIRECT
-
-  # 8) 国内直连：默认 DIRECT。
+  # 7) 国内直连：默认 DIRECT。
   - name: 🇨🇳 国内直连
     type: select
     proxies:
       - DIRECT
 
-  # 9) 广告拦截：默认 REJECT，可手选 DIRECT。
+  # 8) 广告拦截：默认 REJECT，可手选 DIRECT。
   - name: 🛑 广告拦截
     type: select
     proxies:
       - REJECT
       - DIRECT
 
-  # 10) 漏网之鱼：最后兜底，默认跟随 🚀 节点选择，也可手选自动选择或 DIRECT。
+  # 9) 漏网之鱼：最后兜底，默认跟随 🚀 节点选择，也可手选自动选择或 DIRECT。
   - name: 🐟 漏网之鱼
     type: select
     proxies:
@@ -330,13 +324,13 @@ rules:
   # 3.1 HomeWireGuard 内网：必须在 private-ip 之前，否则会被通用内网直连抢先匹配。
   - IP-CIDR,10.13.13.0/24,🏠 HomeWireGuard,no-resolve
   - IP-CIDR6,fd42:42:42::/48,🏠 HomeWireGuard,no-resolve
-  # 3.2 自建/个人站点直连（DOMAIN-SUFFIX 已包含 pc.pitfallok.xyz）。
-  - DOMAIN-SUFFIX,pitfallok.xyz,🏡 自建直连
+  # 3.2 自建/个人站点直连（DOMAIN-SUFFIX 已包含 pc.pitfallok.xyz）→ 直接写 DIRECT。
+  - DOMAIN-SUFFIX,pitfallok.xyz,DIRECT
   # 3.3 其他个人特殊出口：Google Voice 走美国专属组。
   - DOMAIN,voice.google.com,🇺🇸 美国专属
-  # 3.4 基础内网/保留地址，归入自建直连组。
-  - RULE-SET,private-site,🏡 自建直连
-  - RULE-SET,private-ip,🏡 自建直连,no-resolve
+  # 3.4 基础内网/保留地址 → 直接写 DIRECT。
+  - RULE-SET,private-site,DIRECT
+  - RULE-SET,private-ip,DIRECT,no-resolve
 
   # ======================== 4. 国内直连（域名 + IP 同一类） ==================
   # 国内域名与国内 IP 同属“国内直连”；未收录于 cn-site 的域名继续交给后续国外非AI/漏网规则。

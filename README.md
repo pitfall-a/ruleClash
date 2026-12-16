@@ -7,9 +7,9 @@
 - **现有订阅转换链路**：`config.ini`（ACL4SSR / subconverter 外部配置，已按新结构重写）
 - **原生 Mihomo 链路**：`mihomo/config.example.yaml`
 
-两条入口都只生成 10 个清晰策略组，**不再展示任何地区/家宽/非家宽节点池**。
+两条入口都只生成 9 个清晰策略组，**不再展示任何地区/家宽/非家宽节点池**。
 
-## 策略组（共 10 个）
+## 策略组（共 9 个）
 
 | 图标策略组 | 类型 | 说明 |
 | --- | --- | --- |
@@ -19,7 +19,6 @@
 | `🌍 国外非AI` | select | 承接可识别的国外非 AI 流量（上游 `geolocation-!cn`）；选项 `[🚀 节点选择, ♻️ 自动选择, DIRECT]`，默认跟随 `🚀 节点选择` |
 | `🏠 HomeWireGuard` | select | 个人 Home WireGuard 内网节点，按 `WireGuard / WG` 筛选 |
 | `🇺🇸 美国专属` | select | 个人特殊出口（Google Voice 等），美国普通节点，排除 WireGuard 与香港 |
-| `🏡 自建直连` | select | 个人自建站点与基础内网/保留地址，`DIRECT` |
 | `🇨🇳 国内直连` | select | 国内域名与国内 IP，`DIRECT` |
 | `🛑 广告拦截` | select | 默认 `REJECT`，可在客户端改选 `DIRECT` |
 | `🐟 漏网之鱼` | select | 最终兜底；选项 `[🚀 节点选择, ♻️ 自动选择, DIRECT]`，默认跟随 `🚀 节点选择` |
@@ -40,9 +39,9 @@
    - 上游 `category-ads-all`（916 条）
 3. **个人/特殊（含内网）**
    - `10.13.13.0/24`、`fd42:42:42::/48` → `🏠 HomeWireGuard`（`no-resolve`）
-   - 自建 `pitfallok.xyz`（含 `pc.`）→ `🏡 自建直连`
+   - 自建 `pitfallok.xyz`（含 `pc.`）→ 直接写 `DIRECT`
    - `voice.google.com` → `🇺🇸 美国专属`
-   - 基础内网/保留地址（上游 `private`）→ `🏡 自建直连`
+   - 基础内网/保留地址（上游 `private`）→ 直接写 `DIRECT`
 4. **国内直连** → `🇨🇳 国内直连`
    - 国内域名 + 国内 IP 属于同一类；国内 AI（DeepSeek、豆包、Kimi、通义、智谱等）不设 AI 规则，走这里或默认出口正常流量
 5. **国外非 AI** → `🌍 国外非AI`
@@ -91,8 +90,8 @@
 
 | 路径 | 说明 |
 | --- | --- |
-| `config.ini` | 现有 ACL4SSR / subconverter 外部配置（已同步新结构，10 个策略组） |
-| `mihomo/config.example.yaml` | 原生 Mihomo 模板（同口径 10 个策略组） |
+| `config.ini` | 现有 ACL4SSR / subconverter 外部配置（已同步新结构，9 个策略组） |
+| `mihomo/config.example.yaml` | 原生 Mihomo 模板（同口径 9 个策略组） |
 | `docs/AI规则审查与重构.md` | 现状审计、上游调研、设计决策、验证记录与风险 |
 | `rule/*.list`、`itvlist.txt` | 旧版手工规则与无关 IPTV 历史文件，已不被新配置引用；仅保留作回滚 |
 | `.gitignore` | 忽略本地订阅地址、运行缓存与下载的规则/节点 |

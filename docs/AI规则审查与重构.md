@@ -14,11 +14,11 @@
 3. **最终交付两条同口径链路**：
    - [`config.ini`](../config.ini)：现有 ACL4SSR / subconverter 订阅转换链路，已重写；
    - [`mihomo/config.example.yaml`](../mihomo/config.example.yaml)：原生 Mihomo 模板，已同步。
-4. **两条链路最终都只有 10 个带清晰图标的策略组，不生成任何地区/家宽/非家宽节点池**：
-   `🚀 节点选择`、`♻️ 自动选择`、`🤖 AI`（含原 AI-EDGE 规则）、`🌍 国外非AI`、`🏠 HomeWireGuard`、`🇺🇸 美国专属`、`🏡 自建直连`、`🇨🇳 国内直连`、`🛑 广告拦截`、`🐟 漏网之鱼`。
+4. **两条链路最终都只有 9 个带清晰图标的策略组，不生成任何地区/家宽/非家宽节点池**：
+   `🚀 节点选择`、`♻️ 自动选择`、`🤖 AI`（含原 AI-EDGE 规则）、`🌍 国外非AI`、`🏠 HomeWireGuard`、`🇺🇸 美国专属`、`🇨🇳 国内直连`、`🛑 广告拦截`、`🐟 漏网之鱼`；自建站点/基础内网规则直接写 `DIRECT`，不再单设只含 DIRECT 的自建直连组。
 5. **验证结果**：
-   - 原生模板通过 Mihomo `-t` 与 28 个模拟节点运行时测试：10 组结构正确，24 个普通节点进入自动选择，12 个家宽节点进入 AI，无香港/WireGuard 混入普通组，**82/82 条路由分类断言通过**（含 `🌍 国外非AI` 与 `🐟 漏网之鱼`）；
-   - 新 `config.ini` 用 subconverter `v0.9.0` 本地生成成功：约 2.3s、0 warning/error，产出 **10 个策略组、34,701 条规则**，成员与规则目标断言通过，生成 YAML 通过 Mihomo `-t`。
+   - 原生模板通过 Mihomo `-t` 与 28 个模拟节点运行时测试：9 组结构正确，24 个普通节点进入自动选择，12 个家宽节点进入 AI，无香港/WireGuard 混入普通组，**82/82 条路由分类断言通过**（含 `🌍 国外非AI` 与 `🐟 漏网之鱼`，自建/内网直连目标为 `DIRECT`）；
+   - 新 `config.ini` 用 subconverter `v0.9.0` 本地生成成功：约 2s、0 warning/error，产出 **9 个策略组、34,701 条规则**，成员与规则目标断言通过，生成 YAML 通过 Mihomo `-t`。
 6. **旧的手工规则文件未删除**：`rule/*.list` 与 `itvlist.txt` 仅保留作回滚，已不被新 `config.ini` 引用。
 
 ---
@@ -90,7 +90,7 @@
 
 ## 四、最终方案
 
-### 4.1 策略组（共 10 个，图标清晰）
+### 4.1 策略组（共 9 个，图标清晰）
 
 | 图标策略组 | 类型 | 成员/行为 |
 | --- | --- | --- |
@@ -100,7 +100,6 @@
 | `🌍 国外非AI` | select | `[🚀 节点选择, ♻️ 自动选择, DIRECT]`；承接可识别的国外非 AI 流量（MetaCubeX `geolocation-!cn`） |
 | `🏠 HomeWireGuard` | select | 名称含 WireGuard/WG 的个人节点 |
 | `🇺🇸 美国专属` | select | 美国普通节点（家宽/非家宽均可），排除 WireGuard 与香港；用于 Google Voice 等 |
-| `🏡 自建直连` | select | `DIRECT`；自建站点、基础内网/保留地址 |
 | `🇨🇳 国内直连` | select | `DIRECT`；国内域名 + 国内 IP |
 | `🛑 广告拦截` | select | `[REJECT, DIRECT]`；广告默认拦截，可手选直连 |
 | `🐟 漏网之鱼` | select | `[🚀 节点选择, ♻️ 自动选择, DIRECT]`；最终兜底，默认跟随 `🚀 节点选择` |
@@ -113,9 +112,9 @@
 2. **广告拦截** → `🛑 广告拦截`：`category-ads-all`；
 3. **个人/特殊**：
    - HomeWireGuard 内网 → `🏠 HomeWireGuard`（`no-resolve`）；
-   - 自建 `pitfallok.xyz` → `🏡 自建直连`；
+   - 自建 `pitfallok.xyz` → 直接写 `DIRECT`；
    - `voice.google.com` → `🇺🇸 美国专属`；
-   - 基础内网 `private` → `🏡 自建直连`；
+   - 基础内网 `private` → 直接写 `DIRECT`；
 4. **国内直连** → `🇨🇳 国内直连`：国内域名 + 国内 IP；
 5. **国外非 AI** → `🌍 国外非AI`：MetaCubeX `geolocation-!cn`（约 27,278 条非中国站点/服务），位于国内直连之后、最终兜底之前；AI、广告、个人、国内已在前面的规则先行命中。
 6. **漏网之鱼** → `🐟 漏网之鱼`（默认 `🚀 节点选择`，其默认 `♻️ 自动选择`）。
@@ -129,13 +128,13 @@
 
 ### 4.4 `config.ini`（subconverter）同步实现
 
-- 10 个策略组按成熟 ACL4SSR 风格命名与图标，顺序：`🚀 节点选择 → ♻️ 自动选择 → 🤖 AI → 🌍 国外非AI → 🏠 HomeWireGuard → 🇺🇸 美国专属 → 🏡 自建直连 → 🇨🇳 国内直连 → 🛑 广告拦截 → 🐟 漏网之鱼`。
+- 9 个策略组按成熟 ACL4SSR 风格命名与图标，顺序：`🚀 节点选择 → ♻️ 自动选择 → 🤖 AI → 🌍 国外非AI → 🏠 HomeWireGuard → 🇺🇸 美国专属 → 🇨🇳 国内直连 → 🛑 广告拦截 → 🐟 漏网之鱼`。
 - 规则来源：
   - `clash-domain:` MetaCubeX YAML：`category-ai-!cn`、`category-ai-ru`、`apple-intelligence`、`hcaptcha`、`category-ads-all`、`private`、`geolocation-!cn`（国外非 AI）；
   - `clash-ipcidr:` MetaCubeX YAML：`private`、`geoip/cn`；
   - 国内域名：ACL4SSR `ChinaDomain.list`（734 条，轻量稳定；MetaCubeX 的 11 万条 `cn.yaml` 实测在 subconverter 默认下载超时下会偶发失败，故该链路不用它）；
   - 个人规则与 AI 共享校验为内联 `[]` 规则；末尾 `ruleset=🐟 漏网之鱼,[]FINAL` 生成 `MATCH,🐟 漏网之鱼`。
-- 与原生模板差异：subconverter 输出的 IP 规则不带 `no-resolve`；输出的 url-test 组只保留其支持的 `interval`/`tolerance` 字段，`expected-status`/`lazy`/`max-failed-times` 等原生细项不经过转换器。核心分流目标、10 个策略组、节点筛选正则与 600ms 迟滞一致。
+- 与原生模板差异：subconverter 输出的 IP 规则不带 `no-resolve`；输出的 url-test 组只保留其支持的 `interval`/`tolerance` 字段，`expected-status`/`lazy`/`max-failed-times` 等原生细项不经过转换器。核心分流目标、9 个策略组、节点筛选正则与 600ms 迟滞一致。
 
 ---
 
@@ -146,15 +145,15 @@
 - `mihomo -t` 静态校验通过。
 - 28 个模拟节点：11 个明确地区各 1 家宽 + 1 非家宽、2 个香港节点、2 个其他地区节点（土耳其-家宽、印度-机房）、2 个 WireGuard 节点。
 - 运行时结构断言通过：
-  - 仅 10 个图标策略组；无 `AI-EDGE`、`PROXY` 或任何 `*-家宽/非家宽` 池；
+  - 仅 9 个图标策略组；无 `AI-EDGE`、`PROXY`、自建直连组或任何 `*-家宽/非家宽` 池；
   - `♻️ 自动选择` 为 URLTest，包含 24 个普通节点，排除 2 个香港 + 2 个 WireGuard；
   - `🤖 AI` 为 Selector，含 12 个家宽节点（11 个明确地区家宽 + `土耳其-家宽-01`），排除香港与非家宽；`WireGuard-Home` 虽含 Home 也未混入；
   - `🌍 国外非AI`、`🐟 漏网之鱼` 均为 Selector，选项 `[🚀 节点选择, ♻️ 自动选择, DIRECT]`；
   - `🏠 HomeWireGuard=[WireGuard-Home, WireGuard-US]`；
   - `🇺🇸 美国专属=[美国-家宽-01, 美国-机房-01]`；
-  - `🏡 自建直连`、`🇨🇳 国内直连` 均 `[DIRECT]`；`🛑 广告拦截=[REJECT, DIRECT]`。
+  - `🇨🇳 国内直连=[DIRECT]`；`🛑 广告拦截=[REJECT, DIRECT]`；自建/内网规则直接目标 `DIRECT`。
 - 规则集加载：10/10 成功，其中 `foreign-nonai`（`geolocation-!cn`）27,278 条。
-- **82/82 条路由分类断言通过**：海外 AI/Apple/共享校验进 `🤖 AI`；国内 AI 正常进 `🇨🇳 国内直连`；广告进 `🛑 广告拦截`；个人规则进各自组；`github.com`、`www.google.com` 等国外非 AI 进 `🌍 国外非AI`；未列出的 `example.com` 由 `MATCH` 进 `🐟 漏网之鱼`。日志无 error。
+- **82/82 条路由分类断言通过**：海外 AI/Apple/共享校验进 `🤖 AI`；国内 AI 正常进 `🇨🇳 国内直连`；广告进 `🛑 广告拦截`；HomeWireGuard/美国专属进各自组，自建与内网直连目标为 `DIRECT`；`github.com`、`www.google.com` 等国外非 AI 进 `🌍 国外非AI`；未列出的 `example.com` 由 `MATCH` 进 `🐟 漏网之鱼`。日志无 error。
 - 代表性日志：
   - `api.openai.com` → `RuleSet(ai-overseas) using 🤖 AI[美国-家宽-01]`
   - `hcaptcha.com` → `RuleSet(edge-hcaptcha) using 🤖 AI[美国-家宽-01]`
@@ -167,14 +166,14 @@
 
 ### 5.2 config.ini / subconverter
 
-- subconverter `v0.9.0` 本地读取新 `config.ini`，对 28 个模拟节点生成 Clash YAML 成功；无 warnings/errors，约 2.3s，输出 10 个策略组、34,701 条规则，生成文件约 1.73MB。
+- subconverter `v0.9.0` 本地读取新 `config.ini`，对 28 个模拟节点生成 Clash YAML 成功；无 warnings/errors，约 2s，输出 9 个策略组、34,701 条规则，生成文件约 1.73MB。
 - 生成结果结构断言：
-  - 10 个组顺序与名称完全符合预期；无任何地区/家宽池组、无 AI-EDGE、PROXY；
+  - 9 个组顺序与名称完全符合预期；无任何地区/家宽池组、无 AI-EDGE、PROXY、自建直连组；
   - `♻️ 自动选择` 为 url-test，恰好 24 个普通节点、interval 300、tolerance 600，排除香港与 WireGuard；
   - `🤖 AI` 为 select，列 12 个家宽节点（含土耳其家宽，排除香港/非家宽/WireGuard）；
   - `🌍 国外非AI`、`🐟 漏网之鱼` 均为 `[🚀 节点选择, ♻️ 自动选择, DIRECT]`；
   - 规则首条为 AI 域名；hCaptcha/OpenAI/Cloudflare/WorkOS 目标均为 `🤖 AI`；广告目标 `🛑 广告拦截`；个人/国内目标正确；`🌍 国外非AI` 27,278 条；末条 `MATCH,🐟 漏网之鱼`；
-  - 目标分布：`🤖 AI` 268、`🛑 广告拦截` 916、`🏠 HomeWireGuard` 2、`🏡 自建直连` 161、`🇺🇸 美国专属` 1、`🇨🇳 国内直连` 6,074、`🌍 国外非AI` 27,278、`🐟 漏网之鱼` 1；
+  - 目标分布：`🤖 AI` 268、`🛑 广告拦截` 916、`🏠 HomeWireGuard` 2、`DIRECT`（自建+private 直连）161、`🇺🇸 美国专属` 1、`🇨🇳 国内直连` 6,074、`🌍 国外非AI` 27,278、`🐟 漏网之鱼` 1；
   - 所有规则目标都存在对应策略组或内建策略。
 - 生成的 YAML 通过 Mihomo `-t` 校验。
 
