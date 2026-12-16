@@ -1,0 +1,15 @@
+# 本地渲染后的配置含有订阅地址，禁止提交
+config.local.yaml
+*.local.yaml
+
+# Mihomo 运行缓存与下载的规则/节点
+proxy_providers/
+providers/
+cache.db
+*.log
+*.mmdb
+*.dat
+
+# 审计临时产物
+_audit/
+__pycache__/

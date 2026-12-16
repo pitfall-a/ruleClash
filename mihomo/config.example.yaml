@@ -1,0 +1,677 @@
+# ============================================================================
+# ruleClash · AI-first Mihomo profile
+# ----------------------------------------------------------------------------
+# 设计原则（分类尽量少、AI 稳定优先）：
+#   1. 海外 AI（含俄语区）与独立 Apple Intelligence 排最前，进稳定型 AI 组；
+#      国内 AI 不单列，与普通国内流量一起走国内直连或默认出口；
+#   2. AI 组手动选定一个「地区-家宽」池并持久化；池内采用带迟滞的 url-test：
+#      当前节点不可用或池内最优节点明显更快时才换，且永远不会跨地区漂移；
+#   3. 大类只保留：海外 AI、AI 共享周边、广告、个人/特殊（含内网）、国内直连；
+#      “漏网之鱼”不是额外类别，统一走默认出口组 PROXY；
+#   4. 策略组：PROXY 默认出口本身就是自动选择组（url-test，覆盖全部普通节点）；
+#      AI 从「地区 × 家宽」住宅池中手选；AI-EDGE（跟随 AI）；
+#      HomeWireGuard 与 US 为个人专用手选组。不再单设重复的「测速」组。
+#   5. 节点池按「地区 + 是否家宽」二维划分，参考 ACL4SSR 等常见地区并扩充：
+#      美国/日本/新加坡/英国/加拿大/澳大利亚/德国/法国/荷兰/韩国/台湾/其他；
+#      香港节点已整体剔除（不进入 PROXY、任何地区池或 AI）。
+#      每区分为「家宽（名称含家宽/家庭/住宅/residential/home/broadband/ISP）」
+#      与「非家宽（其余机房/专线/未标注节点）」。
+#   6. 迟滞自动切换：PROXY 与地区/类型池均为 url-test，只在当前节点不可用，
+#      或最优节点比当前节点快超过 tolerance(600ms) 时才切换；微小延迟差不换节点。
+#      AI 只固定在某个地区-家宽池内做这种池内切换，不会自动跨地区。
+#      WireGuard 节点不进入普通节点池。
+#
+# 使用前唯一必改项：proxy-providers.subscription.url
+# 建议复制为 config.local.yaml 后再修改（已在 .gitignore 中忽略）。
+# 需要：Mihomo / Clash.Meta 兼容内核，且订阅返回包含 proxies 的 Clash YAML。
+# 规则语义：自上而下，首条命中生效。
+# ============================================================================
+
+mixed-port: 7890
+allow-lan: false
+bind-address: 127.0.0.1
+mode: rule
+log-level: info
+ipv6: true
+unified-delay: true
+tcp-concurrent: true
+find-process-mode: off
+
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+dns:
+  enable: true
+  ipv6: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - "*.lan"
+    - "*.local"
+    - "+.localhost"
+    - "+.msftconnecttest.com"
+    - "+.msftncsi.com"
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  nameserver:
+    - https://dns.alidns.com/dns-query
+    - https://doh.pub/dns-query
+
+# ---------------------------------------------------------------------------
+# 1. 节点来源：只在这里填你的订阅
+# ---------------------------------------------------------------------------
+proxy-providers:
+  subscription:
+    type: http
+    url: "https://example.invalid/replace-with-your-clash-subscription"
+    path: ./proxy_providers/subscription.yaml
+    interval: 3600
+    health-check:
+      enable: true
+      url: https://www.gstatic.com/generate_204
+      interval: 300
+      timeout: 5000
+      lazy: true
+      expected-status: 204
+    # 可选：只保留/排除部分节点（正则）；US 组的 filter 支持 美国/united states/us/usa
+    # filter: "(?i)港|hk|singapore|sg|美国|us"
+    # exclude-filter: "(?i)过期|剩余|官网|流量"
+
+# ---------------------------------------------------------------------------
+# 2. 策略组
+#    PROXY 是漏网之鱼的默认出口，本身为自动选择组（url-test，迟滞 600ms）。
+#    地区 × 家宽节点池是池内 url-test（带迟滞），只会在同一地区同一类型内换节点。
+#    AI 只从「地区-家宽」住宅池中选择，绝不进入全量自动选择或跨地区切换链路。
+#    选中项会被 Mihomo 持久化（profile.store-selected），无需每次重选。
+# ---------------------------------------------------------------------------
+proxy-groups:
+  # 默认出口 / 自动选择：所有未被前面规则命中的普通流量（漏网之鱼）都走这里。
+  # 覆盖全部普通节点（排除 WireGuard），自动挑延迟最低且存活者。
+  # 迟滞 tolerance: 600ms；当前节点可用时只有池内最优比它快超过 600ms 才换。
+  - name: PROXY
+    type: url-test
+    use:
+      - subscription
+    exclude-filter: "(?i)wireguard|\\bwg\\b|香港|港|🇭🇰|\\bhk\\b|Hong\\s*Kong|HongKong"
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+
+  # 海外 AI 固定出口：只从下面「地区-家宽」住宅池中手选，再委托所选地区池
+  # 在该地区的家宽节点内做带迟滞的 url-test：当前节点不可用或明显更差才换，
+  # 大地区不会自动变化。不包含 PROXY / DIRECT / 其他地区池。
+  # 若某地区池为空（COMPATIBLE），说明订阅命名未命中该地区家宽正则，请调整下方池。
+  - name: AI
+    type: select
+    proxies:
+      - 美国-家宽
+      - 日本-家宽
+      - 新加坡-家宽
+      - 英国-家宽
+      - 加拿大-家宽
+      - 澳大利亚-家宽
+      - 德国-家宽
+      - 法国-家宽
+      - 荷兰-家宽
+      - 韩国-家宽
+      - 台湾-家宽
+
+  # AI 周边共享检测/登录辅助：默认跟随 AI 出口，使 AI 单独固定节点时
+  # hCaptcha/Cloudflare/WorkOS 与 AI 同一出口，不会因出口不一致反复验证。
+  # 若不想让非 AI 站点的人机校验跟随 AI 节点，把本组改为 PROXY 或 DIRECT。
+  - name: AI-EDGE
+    type: select
+    proxies:
+      - AI
+      - PROXY
+      - DIRECT
+
+  # 个人专用 1：Home WireGuard 内网。只筛名称含 WireGuard / WG 的节点，
+  # 默认选中第一个匹配节点，纯手选、不参与 PROXY 自动选择，也不进入普通节点池。
+  - name: HomeWireGuard
+    type: select
+    use:
+      - subscription
+    filter: "(?i)wireguard|\\bwg\\b"
+
+  # 个人专用 2：其他特殊站点（Google Voice 等）需要美国出口时使用。
+  # 筛全部美国节点（家宽/非家宽均可），默认第一个，可手动切换并持久化。
+  - name: US
+    type: select
+    use:
+      - subscription
+    filter: "(?i)美国|美國|🇺🇸|\\bus\\b|\\busa\\b|United States|洛杉矶|圣何塞|西雅图|纽约|达拉斯|芝加哥|硅谷|波特兰|俄勒冈|凤凰城|拉斯维加斯|圣克拉拉|费利蒙"
+    exclude-filter: "(?i)wireguard|\\bwg\\b"
+
+  # ================= 节点池：地区 × 是否家宽（池内 url-test + 迟滞） =================
+  # 地区口径参考 ACL4SSR 常见节点分组（台湾/日本/新加坡/美国/韩国等）并扩充
+  # 英国/加拿大/澳大利亚/德国/法国/荷兰；其余未单列地区归「其他」。
+  # 香港节点整体剔除：不进入 PROXY、任何地区池（含其他池）或 AI 候选。
+  # 家宽判定关键字：家宽 / 家庭 / 住宅 / residential / home / broadband / ISP。
+  # 非家宽 = 同地区中不含以上关键字的节点（机房、专线、VPS、云节点或未标注）。
+  # 正则均为 Mihomo（Go RE2）：region.*home 或 home.*region 两种命名顺序都识别；
+  # 支持中文/英文/国旗/ISO 代码/常见城市名。命名不同时补充对应 filter 即可。
+  # 动态切换参数（每个池相同）：
+  #   type: url-test；interval: 180s；timeout: 5000ms；expected-status: 204；
+  #   lazy: true；max-failed-times: 2；tolerance: 600ms（迟滞阈值）。
+  # 依据 Mihomo v1.19.35 的 URLTest 判断：当前节点失联/不存在，或
+  # 当前延迟 > 池内最快延迟 + tolerance 时才切换；否则保持当前节点。
+  # 注意：所有池（含「其他」）只做池内切换；AI 只列明确地区的家宽池，不含「其他-家宽」，
+  #       避免「其他」混合多个国家时 AI 自动跨国家漂移。其他地区家宽可随时新增地区池并加入 AI。
+
+  # ------------------------------- 美国 --------------------------------------
+  - name: 美国-家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)(美国|美國|🇺🇸|\\bus\\b|\\busa\\b|United States|洛杉矶|圣何塞|西雅图|纽约|达拉斯|芝加哥|硅谷|波特兰|俄勒冈|凤凰城|拉斯维加斯|圣克拉拉|费利蒙).*(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b)|(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b).*(美国|美國|🇺🇸|\\bus\\b|\\busa\\b|United States|洛杉矶|圣何塞|西雅图|纽约|达拉斯|芝加哥|硅谷|波特兰|俄勒冈|凤凰城|拉斯维加斯|圣克拉拉|费利蒙)"
+    exclude-filter: "(?i)wireguard|\\bwg\\b"
+
+  - name: 美国-非家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)美国|美國|🇺🇸|\\bus\\b|\\busa\\b|United States|洛杉矶|圣何塞|西雅图|纽约|达拉斯|芝加哥|硅谷|波特兰|俄勒冈|凤凰城|拉斯维加斯|圣克拉拉|费利蒙"
+    exclude-filter: "(?i)wireguard|\\bwg\\b|家宽|家庭|住宅|residential|home|broadband|\\bisp\\b"
+
+  # ------------------------------- 日本 --------------------------------------
+  - name: 日本-家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)(日本|🇯🇵|\\bjp\\b|Japan|东京|東京|大阪|Tokyo|Osaka|埼玉).*(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b)|(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b).*(日本|🇯🇵|\\bjp\\b|Japan|东京|東京|大阪|Tokyo|Osaka|埼玉)"
+    exclude-filter: "(?i)wireguard|\\bwg\\b"
+
+  - name: 日本-非家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)日本|🇯🇵|\\bjp\\b|Japan|东京|東京|大阪|Tokyo|Osaka|埼玉"
+    exclude-filter: "(?i)wireguard|\\bwg\\b|家宽|家庭|住宅|residential|home|broadband|\\bisp\\b"
+
+  # ------------------------------- 新加坡 --------------------------------------
+  - name: 新加坡-家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)(新加坡|狮城|獅城|🇸🇬|\\bsg\\b|Singapore).*(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b)|(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b).*(新加坡|狮城|獅城|🇸🇬|\\bsg\\b|Singapore)"
+    exclude-filter: "(?i)wireguard|\\bwg\\b"
+
+  - name: 新加坡-非家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)新加坡|狮城|獅城|🇸🇬|\\bsg\\b|Singapore"
+    exclude-filter: "(?i)wireguard|\\bwg\\b|家宽|家庭|住宅|residential|home|broadband|\\bisp\\b"
+
+  # ------------------------------- 英国 --------------------------------------
+  - name: 英国-家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)(英国|英國|🇬🇧|\\buk\\b|\\bgb\\b|United Kingdom|England|London|伦敦|倫敦|曼彻斯特).*(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b)|(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b).*(英国|英國|🇬🇧|\\buk\\b|\\bgb\\b|United Kingdom|England|London|伦敦|倫敦|曼彻斯特)"
+    exclude-filter: "(?i)wireguard|\\bwg\\b"
+
+  - name: 英国-非家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)英国|英國|🇬🇧|\\buk\\b|\\bgb\\b|United Kingdom|England|London|伦敦|倫敦|曼彻斯特"
+    exclude-filter: "(?i)wireguard|\\bwg\\b|家宽|家庭|住宅|residential|home|broadband|\\bisp\\b"
+
+  # ------------------------------- 加拿大 --------------------------------------
+  - name: 加拿大-家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)(加拿大|🇨🇦|\\bca\\b|Canada|多伦多|温哥华|蒙特利尔|Toronto|Vancouver).*(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b)|(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b).*(加拿大|🇨🇦|\\bca\\b|Canada|多伦多|温哥华|蒙特利尔|Toronto|Vancouver)"
+    exclude-filter: "(?i)wireguard|\\bwg\\b"
+
+  - name: 加拿大-非家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)加拿大|🇨🇦|\\bca\\b|Canada|多伦多|温哥华|蒙特利尔|Toronto|Vancouver"
+    exclude-filter: "(?i)wireguard|\\bwg\\b|家宽|家庭|住宅|residential|home|broadband|\\bisp\\b"
+
+  # ------------------------------- 澳大利亚 --------------------------------------
+  - name: 澳大利亚-家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)(澳大利亚|澳大利亞|澳洲|🇦🇺|\\bau\\b|Australia|悉尼|墨尔本|Sydney|Melbourne).*(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b)|(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b).*(澳大利亚|澳大利亞|澳洲|🇦🇺|\\bau\\b|Australia|悉尼|墨尔本|Sydney|Melbourne)"
+    exclude-filter: "(?i)wireguard|\\bwg\\b"
+
+  - name: 澳大利亚-非家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)澳大利亚|澳大利亞|澳洲|🇦🇺|\\bau\\b|Australia|悉尼|墨尔本|Sydney|Melbourne"
+    exclude-filter: "(?i)wireguard|\\bwg\\b|家宽|家庭|住宅|residential|home|broadband|\\bisp\\b"
+
+  # ------------------------------- 德国 --------------------------------------
+  - name: 德国-家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)(德国|德國|🇩🇪|\\bde\\b|Germany|Deutschland|法兰克福|Frankfurt|柏林|慕尼黑).*(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b)|(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b).*(德国|德國|🇩🇪|\\bde\\b|Germany|Deutschland|法兰克福|Frankfurt|柏林|慕尼黑)"
+    exclude-filter: "(?i)wireguard|\\bwg\\b"
+
+  - name: 德国-非家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)德国|德國|🇩🇪|\\bde\\b|Germany|Deutschland|法兰克福|Frankfurt|柏林|慕尼黑"
+    exclude-filter: "(?i)wireguard|\\bwg\\b|家宽|家庭|住宅|residential|home|broadband|\\bisp\\b"
+
+  # ------------------------------- 法国 --------------------------------------
+  - name: 法国-家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)(法国|法國|🇫🇷|\\bfr\\b|France|巴黎|Paris|马赛|里昂).*(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b)|(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b).*(法国|法國|🇫🇷|\\bfr\\b|France|巴黎|Paris|马赛|里昂)"
+    exclude-filter: "(?i)wireguard|\\bwg\\b"
+
+  - name: 法国-非家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)法国|法國|🇫🇷|\\bfr\\b|France|巴黎|Paris|马赛|里昂"
+    exclude-filter: "(?i)wireguard|\\bwg\\b|家宽|家庭|住宅|residential|home|broadband|\\bisp\\b"
+
+  # ------------------------------- 荷兰 --------------------------------------
+  - name: 荷兰-家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)(荷兰|荷蘭|🇳🇱|\\bnl\\b|Netherlands|Holland|阿姆斯特丹|Amsterdam).*(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b)|(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b).*(荷兰|荷蘭|🇳🇱|\\bnl\\b|Netherlands|Holland|阿姆斯特丹|Amsterdam)"
+    exclude-filter: "(?i)wireguard|\\bwg\\b"
+
+  - name: 荷兰-非家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)荷兰|荷蘭|🇳🇱|\\bnl\\b|Netherlands|Holland|阿姆斯特丹|Amsterdam"
+    exclude-filter: "(?i)wireguard|\\bwg\\b|家宽|家庭|住宅|residential|home|broadband|\\bisp\\b"
+
+  # ------------------------------- 韩国 --------------------------------------
+  - name: 韩国-家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)(韩国|韓國|🇰🇷|\\bkr\\b|\\bkor\\b|Korea|首尔|首爾|Seoul).*(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b)|(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b).*(韩国|韓國|🇰🇷|\\bkr\\b|\\bkor\\b|Korea|首尔|首爾|Seoul)"
+    exclude-filter: "(?i)wireguard|\\bwg\\b"
+
+  - name: 韩国-非家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)韩国|韓國|🇰🇷|\\bkr\\b|\\bkor\\b|Korea|首尔|首爾|Seoul"
+    exclude-filter: "(?i)wireguard|\\bwg\\b|家宽|家庭|住宅|residential|home|broadband|\\bisp\\b"
+
+  # ------------------------------- 台湾 --------------------------------------
+  - name: 台湾-家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)(台湾|台灣|🇹🇼|\\btw\\b|Taiwan|台北|新北|彰化).*(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b)|(家宽|家庭|住宅|residential|home|broadband|\\bisp\\b).*(台湾|台灣|🇹🇼|\\btw\\b|Taiwan|台北|新北|彰化)"
+    exclude-filter: "(?i)wireguard|\\bwg\\b"
+
+  - name: 台湾-非家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)台湾|台灣|🇹🇼|\\btw\\b|Taiwan|台北|新北|彰化"
+    exclude-filter: "(?i)wireguard|\\bwg\\b|家宽|家庭|住宅|residential|home|broadband|\\bisp\\b"
+
+  # ------------------------------- 其他 --------------------------------------
+  # 其他地区 = 不含上述 11 个明确地区且不含香港的节点；再按是否家宽二分。
+  # 不放入 AI 候选；仅供普通/自定义规则或手动选用，避免跨国家自动漂移。
+  - name: 其他-家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    filter: "(?i)家宽|家庭|住宅|residential|home|broadband|\\bisp\\b"
+    exclude-filter: "(?i)wireguard|\\bwg\\b|香港|港|🇭🇰|\\bhk\\b|Hong\\s*Kong|HongKong|美国|美國|🇺🇸|\\bus\\b|\\busa\\b|United States|洛杉矶|圣何塞|西雅图|纽约|达拉斯|芝加哥|硅谷|波特兰|俄勒冈|凤凰城|拉斯维加斯|圣克拉拉|费利蒙|日本|🇯🇵|\\bjp\\b|Japan|东京|東京|大阪|Tokyo|Osaka|埼玉|新加坡|狮城|獅城|🇸🇬|\\bsg\\b|Singapore|英国|英國|🇬🇧|\\buk\\b|\\bgb\\b|United Kingdom|England|London|伦敦|倫敦|曼彻斯特|加拿大|🇨🇦|\\bca\\b|Canada|多伦多|温哥华|蒙特利尔|Toronto|Vancouver|澳大利亚|澳大利亞|澳洲|🇦🇺|\\bau\\b|Australia|悉尼|墨尔本|Sydney|Melbourne|德国|德國|🇩🇪|\\bde\\b|Germany|Deutschland|法兰克福|Frankfurt|柏林|慕尼黑|法国|法國|🇫🇷|\\bfr\\b|France|巴黎|Paris|马赛|里昂|荷兰|荷蘭|🇳🇱|\\bnl\\b|Netherlands|Holland|阿姆斯特丹|Amsterdam|韩国|韓國|🇰🇷|\\bkr\\b|\\bkor\\b|Korea|首尔|首爾|Seoul|台湾|台灣|🇹🇼|\\btw\\b|Taiwan|台北|新北|彰化"
+
+  - name: 其他-非家宽
+    type: url-test
+    use: [subscription]
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    timeout: 5000
+    tolerance: 600
+    expected-status: 204
+    lazy: true
+    max-failed-times: 2
+    exclude-filter: "(?i)wireguard|\\bwg\\b|家宽|家庭|住宅|residential|home|broadband|\\bisp\\b|香港|港|🇭🇰|\\bhk\\b|Hong\\s*Kong|HongKong|美国|美國|🇺🇸|\\bus\\b|\\busa\\b|United States|洛杉矶|圣何塞|西雅图|纽约|达拉斯|芝加哥|硅谷|波特兰|俄勒冈|凤凰城|拉斯维加斯|圣克拉拉|费利蒙|日本|🇯🇵|\\bjp\\b|Japan|东京|東京|大阪|Tokyo|Osaka|埼玉|新加坡|狮城|獅城|🇸🇬|\\bsg\\b|Singapore|英国|英國|🇬🇧|\\buk\\b|\\bgb\\b|United Kingdom|England|London|伦敦|倫敦|曼彻斯特|加拿大|🇨🇦|\\bca\\b|Canada|多伦多|温哥华|蒙特利尔|Toronto|Vancouver|澳大利亚|澳大利亞|澳洲|🇦🇺|\\bau\\b|Australia|悉尼|墨尔本|Sydney|Melbourne|德国|德國|🇩🇪|\\bde\\b|Germany|Deutschland|法兰克福|Frankfurt|柏林|慕尼黑|法国|法國|🇫🇷|\\bfr\\b|France|巴黎|Paris|马赛|里昂|荷兰|荷蘭|🇳🇱|\\bnl\\b|Netherlands|Holland|阿姆斯特丹|Amsterdam|韩国|韓國|🇰🇷|\\bkr\\b|\\bkor\\b|Korea|首尔|首爾|Seoul|台湾|台灣|🇹🇼|\\btw\\b|Taiwan|台北|新北|彰化"
+# ---------------------------------------------------------------------------
+# 3. 上游规则集（全部为 MetaCubeX/meta-rules-dat 的 meta 分支产物）
+#    - AI 口径（2026-12-16 快照，239 + 14 + 5 = 258 条，互不重叠）：
+#      * ai-overseas（category-ai-!cn）覆盖上游全部海外 LLM/AI 应用细分分类：
+#        openai、anthropic、google-gemini、google-deepmind、github-copilot、xai、
+#        perplexity、cursor、windsurf、poe、huggingface、meta-ai、groq、manus、
+#        elevenlabs、jetbrains-ai，以及 Mistral/Cohere/OpenRouter/Midjourney 等；
+#        注意：该上游“海外”聚合也含 kimi.ai/qwen.ai/coze.com/trae.ai 等中国
+#        厂商的国际域名，按上游海外口径保留；
+#      * ai-ru：俄语区 AI，属于海外范围；
+#      * ai-apple-intelligence：上游独立分类，单独一条规则纳入 AI；
+#      * 国内 AI 聚合（category-ai-cn、deepseek、doubao 等）明确不启用，
+#        国内 AI 继续向下走正常流量（多数由 cn-site 直连，其余走兜底）。
+#    - 共享人机校验/登录辅助不由海外聚合覆盖，单独由 AI-EDGE 规则处理。
+#    - MRS 为 Mihomo 原生压缩格式，behavior=domain/ipcidr；
+#    - 默认经本项目旧配置已使用的 gh-proxy.org 拉取 GitHub raw。
+#      原因：2026-12-16 实测 Mihomo 从 jsDelivr 并发拉取时部分文件出现 EOF；
+#      从 GitHub raw 直连成功一次、随后一次多项未加载（疑为网络波动）。
+#      gh-proxy.org 多次实测均成功（全部规则集加载）。第三方镜像属于
+#      额外信任依赖，如你的网络可直连官方，可把前缀整体替换为：
+#        https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/
+#      上游 README 也列出 jsDelivr 作为分发方式，可自行评估：
+#        https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/
+#    - 跟随上游 meta 分支滚动更新；如需完全可复现，可把镜像 URL 中的 meta
+#      替换为具体 commit SHA。
+# ---------------------------------------------------------------------------
+rule-providers:
+  # ---------------------------- AI：宽口径聚合（默认全开） --------------------
+  # 海外/国际 AI：239 条。含 OpenAI/Claude/Gemini/Copilot/Cursor 等，也含
+  # 少量非 AI 或泛 AI 域名（Envato、ThemeForest、LivePerson 等），按约定接受。
+  ai-overseas:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ai-!cn.mrs"
+    path: ./providers/ai-overseas.mrs
+    interval: 86400
+
+  # 俄语区 AI：14 条。为完整覆盖一并启用，不涉及其余地区流量。
+  ai-ru:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ai-ru.mrs"
+    path: ./providers/ai-ru.mrs
+    interval: 86400
+
+  # Apple Intelligence：5 条。上游独立分类，单独一条规则纳入 AI 组。
+  # 包含 apple-relay.* 与 gspe1-ssl.ls.apple.com。
+  ai-apple-intelligence:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/apple-intelligence.mrs"
+    path: ./providers/ai-apple-intelligence.mrs
+    interval: 86400
+
+  # 可选粒度：若只想让部分海外 AI 服务走 AI 组，可关闭上面的宽口径聚合与
+  # Apple Intelligence 分类，并按需启用下面细分文件（behavior/format 相同，
+  # 改 url 文件名与 path 即可）：
+  #   openai, anthropic, google-gemini, github-copilot, xai, perplexity,
+  #   cursor, windsurf, poe, huggingface, meta-ai, groq, manus, elevenlabs,
+  #   jetbrains-ai
+  # 注意：细分集可能缺少新服务（例如 Mistral/OpenRouter/Midjourney 目前只在
+  # 宽口径聚合中），默认不采用，以免牺牲覆盖。
+
+  # ------------------- AI 周边共享校验（非 AI 专属，单独处理） ----------------
+  # hCaptcha：Claude 等使用的人机校验；上游 geosite/hcaptcha（3 条）。
+  # 它也被大量非 AI 网站使用，因此走 AI-EDGE 组而不是直接并入 AI。
+  edge-hcaptcha:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/hcaptcha.mrs"
+    path: ./providers/edge-hcaptcha.mrs
+    interval: 86400
+
+  # ---------------------------- 非 AI：同样复用上游 ----------------------------
+  ads:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ads-all.mrs"
+    path: ./providers/ads.mrs
+    interval: 86400
+
+  private-site:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/private.mrs"
+    path: ./providers/private-site.mrs
+    interval: 86400
+
+  private-ip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: "https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/private.mrs"
+    path: ./providers/private-ip.mrs
+    interval: 86400
+
+  cn-site:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/cn.mrs"
+    path: ./providers/cn-site.mrs
+    interval: 86400
+
+  cn-ip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: "https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/cn.mrs"
+    path: ./providers/cn-ip.mrs
+    interval: 86400
+
+# ---------------------------------------------------------------------------
+# 4. 规则（首条命中即停止）
+# ---------------------------------------------------------------------------
+rules:
+  # ======================== 1. 海外 AI（最高优先级） =========================
+  # 自建 AI 网关/特殊 AI 站点（如有）放最前，确保优先命中 AI：
+  # - DOMAIN-SUFFIX,ai.example.com,AI
+
+  # 上游海外 AI：海外聚合 + 俄语区 + 独立 Apple Intelligence，先于一切非 AI。
+  # 即使某个域名同时出现在广告、内网、国内直连或后续规则中，也归 AI 组。
+  # 国内 AI 不在此处：DeepSeek、豆包、Kimi、通义、智谱等继续向下走正常流量。
+  - RULE-SET,ai-overseas,AI
+  - RULE-SET,ai-ru,AI
+  - RULE-SET,ai-apple-intelligence,AI
+
+  # ======================== 2. AI 共享周边（跟随 AI，不单列大类） =============
+  # 仅收 AI 官方连通性清单明确依赖、但被多个行业共用的少量端点；
+  # 不把整个 cloudflare.com / google.com / stripe.com 等大域导向 AI。
+  # hCaptcha（Claude 等）→ AI-EDGE；可在策略组把 AI-EDGE 改为 PROXY/DIRECT。
+  - RULE-SET,edge-hcaptcha,AI-EDGE
+  # Cloudflare Turnstile / Challenge（OpenAI、Claude 等）
+  - DOMAIN,challenges.cloudflare.com,AI-EDGE
+  # OpenAI 企业 SSO 使用的 WorkOS 精确主机（官方 allowlist，仅列必要主机）
+  - DOMAIN,cdn.workos.com,AI-EDGE
+  - DOMAIN,forwarder.workos.com,AI-EDGE
+  - DOMAIN,frontend-apps-multi-region.workos.com,AI-EDGE
+  - DOMAIN,images.workoscdn.com,AI-EDGE
+  - DOMAIN,setup.workos.com,AI-EDGE
+  - DOMAIN,workos.imgix.net,AI-EDGE
+  # 可选（默认不启用；若 AI 走独立节点时支付/客服出现异常再打开）：
+  # - DOMAIN,js.stripe.com,AI-EDGE
+  # - DOMAIN,api.stripe.com,AI-EDGE
+  # - DOMAIN,widget.intercom.io,AI-EDGE
+  # - DOMAIN,js.intercomcdn.com,AI-EDGE
+  # - DOMAIN,api.intercom.io,AI-EDGE
+  # 说明：reCAPTCHA 脚本常与 www.google.com 同域，HTTPS 规则只能看到主机名，
+  # 无法只把 /recaptcha 导向 AI；为不把整个 Google 导向 AI，默认不纳入。
+
+  # ======================== 3. 广告拦截 =====================================
+  - RULE-SET,ads,REJECT
+
+  # ======================== 4. 个人/特殊（含内网，不再单列大类别） ============
+  # 4.1 HomeWireGuard 内网：必须在 private-ip 之前，否则会被通用内网直连抢先匹配。
+  - IP-CIDR,10.13.13.0/24,HomeWireGuard,no-resolve
+  - IP-CIDR6,fd42:42:42::/48,HomeWireGuard,no-resolve
+
+  # 4.2 自建/个人站点直连（DOMAIN-SUFFIX 已包含 pc.pitfallok.xyz，无需重复写）。
+  - DOMAIN-SUFFIX,pitfallok.xyz,DIRECT
+
+  # 4.3 其他个人特殊出口：Google Voice 走美国节点组。
+  - DOMAIN,voice.google.com,US
+
+  # 4.4 基础内网/保留地址：属于个人/直连基础，不作为独立大类。
+  #     这两条仍复用上游 MRS（域名与 IP 需分开声明），只是不再单列一类。
+  - RULE-SET,private-site,DIRECT
+  - RULE-SET,private-ip,DIRECT,no-resolve
+
+  # ======================== 5. 国内直连（一个类别，域名 + IP 两组上游数据） ===
+  # 国内域名与国内 IP 同属“国内直连”，不拆成两个大类；因规则集类型不同需两行。
+  # no-resolve：不为普通域名提前触发 DNS 解析；未收录为 cn-site 但解析到国内 IP
+  # 的域名将走默认出口，而不是强制直连。
+  - RULE-SET,cn-site,DIRECT
+  - RULE-SET,cn-ip,DIRECT,no-resolve
+
+  # ======================== 6. 漏网之鱼 = 默认出口 PROXY =====================
+  # 不是独立分流类别：所有未命中前面的流量统一走默认出口组 PROXY。
+  # PROXY 是自动选择组（url-test，迟滞 600ms），AI 不跟随 PROXY。
+  - MATCH,PROXY
