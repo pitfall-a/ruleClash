@@ -4,7 +4,7 @@
 
 当前方案采用 **海外 AI 优先 + 成熟 ACL4SSR 风格图标/策略组**：公开规则复用活跃上游；仓库只保留个人站点、自建服务、特殊出口与少量 AI 共享校验。仓库同时维护三条同口径入口：
 
-- **推荐：Sub-Store 托管版**：`mihomo/substore-profile.yaml` 由 Sub-Store 的「Mihomo 配置」文件读取，自动注入 `clash` 组合订阅的节点，对外只暴露 Sub-Store 输出链接
+- **推荐：Sub-Store 托管版**：`mihomo/substore-profile.yaml` 由 Sub-Store 的「Mihomo 配置」文件读取，自动注入 `主力组合` 的节点，对外只暴露 Sub-Store 输出链接
 - **现有订阅转换链路**：`config.ini`（ACL4SSR / subconverter 外部配置，已按新结构重写）
 - **原生 Mihomo 链路**：`mihomo/config.example.yaml`
 
@@ -64,11 +64,11 @@
 Sub-Store 文件 ruleClash（类型 mihomoConfig / Mihomo 配置）
         ├─ 远程模板：仓库 substore-profile.yaml
         ├─ 操作符：Add Proxies From Subscription Operator
-        │            sourceType=collection, sourceName=clash,
+        │            sourceType=collection, sourceName=主力组合,
         │            includeUnsupportedProxy=true, position=replace
         └─ 输出：<SUB_STORE_BASE>/api/file/ruleClash?noCache=true
         ▼
-Mihomo 客户端导入该链接：完整原生 YAML（203 个节点 + 规则 + 9 顶层组 + 24 隐藏子池）
+Mihomo 客户端导入该链接：完整原生 YAML（主力组合当前节点 + 规则 + 9 顶层组 + 24 隐藏子池）
 ```
 
 - 模板不含 `proxy-providers`；所有策略组和隐藏子池用 `include-all-proxies: true` 读取 Sub-Store 注入到顶层 `proxies:` 的节点；
@@ -76,6 +76,7 @@ Mihomo 客户端导入该链接：完整原生 YAML（203 个节点 + 规则 + 9
 - 修改仓库的 `mihomo/substore-profile.yaml`、`rule/*.list` 或所引用的上游规则后，Sub-Store 下一次拉取远程模板（已设置 `noCache: true`）/客户端刷新即生效；
 - **真实输出链接带 Sub-Store API 密钥，等同密码**：只放客户端私有配置，不要提交到仓库、截图或公开分享。仓库模板和 rule 文件不含任何密钥；
 - 当前 Armbian 实例已升级到 Sub-Store `2.44.52` 并创建好 `ruleClash` 文件；升级时已修复数据持久化挂载（`./data:/opt/app/data`），备份在 `/volume1/docker/subStore/backup-20261216-202537/`。
+- Armbian Nginx 站点 `/etc/nginx/sites-available/subconverter` 已由反代旧 subconverter `[::1]:25500` 改为反代 Sub-Store `127.0.0.1:3001`；外部使用现有证书通过 `https://wrt.pitfallok.xyz:25501/<API密钥路径>/api/file/ruleClash?noCache=true` 导入（旧 subconverter 仅保留本机监听，不再对外暴露）。修改前 Nginx 配置备份在 `/etc/nginx/sites-available/subconverter.bak-20261216-214027`；`SUB_STORE_CORS_ALLOWED_ORIGINS` 已包含 `https://wrt.pitfallok.xyz:25501`。
 
 ### 原生 Mihomo：[mihomo/config.example.yaml](mihomo/config.example.yaml)
 
