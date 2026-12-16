@@ -2,13 +2,13 @@
 # ruleClash · AI-first Mihomo profile
 # ----------------------------------------------------------------------------
 # 设计原则（参考成熟 ACL4SSR 图标/分组惯例；分类少、AI 稳定优先）：
-#   1. 策略组只有 8 个，全部带清晰图标；不再展示具体「地区-家宽/非家宽」策略组。
+#   1. 策略组只有 10 个，全部带清晰图标；不再展示具体「地区-家宽/非家宽」策略组。
 #      🚀 节点选择、♻️ 自动选择、🤖 AI、🏠 HomeWireGuard、🇺🇸 美国专属、
-#      🏡 自建直连、🇨🇳 国内直连、🛑 广告拦截。
+#      🌍 国外非AI、🏡 自建直连、🇨🇳 国内直连、🛑 广告拦截、🐟 漏网之鱼。
 #   2. 海外 AI + 独立 Apple Intelligence 排最前，AI 共享周边（hCaptcha/Cloudflare/WorkOS）
 #      直接包含在 AI 规则内，共用 🤖 AI 组，不再单列 AI-EDGE 策略组。
-#   3. 国内 AI 走正常流量；国内域名/IP 同类；广告、个人/内网各归其组；
-#      漏网之鱼走 🚀 节点选择（默认第一项 ♻️ 自动选择）。
+#   3. 国内 AI 走正常流量；国内域名/IP 同类；国外非 AI 走 🌍 国外非AI；
+#      广告、个人/内网各归其组；🐟 漏网之鱼兜底（默认 🚀 节点选择 → ♻️ 自动选择）。
 #   4. ♻️ 自动选择 = url-test 全部普通节点（排除 WireGuard 与香港），
 #      600ms 迟滞：当前节点不可用或池内最优快超过 600ms 才切换，稍快不换。
 #   5. 🤖 AI 直接列家宽节点（名称含家宽/家庭/住宅/residential/home/broadband/ISP），
@@ -83,7 +83,7 @@ proxy-providers:
 # ---------------------------------------------------------------------------
 proxy-groups:
   # 成熟 ACL4SSR 风格：清晰图标 + 语义化策略组；不展示具体地区/家宽/非家宽策略组。
-  # 1) 默认节点选择：漏网之鱼走这里，默认第一项为自动选择；可手选 DIRECT。
+  # 1) 默认节点选择：默认第一项为自动选择；国外非AI/漏网之鱼默认跟随本组，可手选 DIRECT。
   - name: 🚀 节点选择
     type: select
     proxies:
@@ -112,14 +112,23 @@ proxy-groups:
     filter: "(?i)家宽|家庭|住宅|residential|home|broadband|\\bisp\\b"
     exclude-filter: "(?i)wireguard|\\bwg\\b|香港|港|🇭🇰|\\bhk\\b|Hong\\s*Kong|HongKong"
 
-  # 4) 个人专用：HomeWireGuard 内网节点。
+  # 4) 国外非 AI：可识别的非中国站点/服务（AI/广告/个人/国内已在前面的规则先行匹配）。
+  #    默认跟随 🚀 节点选择，也可手选 ♻️ 自动选择 或 DIRECT。
+  - name: 🌍 国外非AI
+    type: select
+    proxies:
+      - 🚀 节点选择
+      - ♻️ 自动选择
+      - DIRECT
+
+  # 5) 个人专用：HomeWireGuard 内网节点。
   - name: 🏠 HomeWireGuard
     type: select
     use:
       - subscription
     filter: "(?i)wireguard|\\bwg\\b"
 
-  # 5) 个人专用：美国专属（Google Voice 等），排除 WireGuard 与香港。
+  # 6) 个人专用：美国专属（Google Voice 等），排除 WireGuard 与香港。
   - name: 🇺🇸 美国专属
     type: select
     use:
@@ -127,23 +136,31 @@ proxy-groups:
     filter: "(?i)美国|美國|🇺🇸|\\bus\\b|\\busa\\b|United States|洛杉矶|圣何塞|西雅图|纽约|达拉斯|芝加哥|硅谷|波特兰|俄勒冈|凤凰城|拉斯维加斯|圣克拉拉|费利蒙"
     exclude-filter: "(?i)wireguard|\\bwg\\b|香港|港|🇭🇰|\\bhk\\b|Hong\\s*Kong|HongKong"
 
-  # 6) 个人/内网直连：默认 DIRECT。
+  # 7) 个人/内网直连：默认 DIRECT。
   - name: 🏡 自建直连
     type: select
     proxies:
       - DIRECT
 
-  # 7) 国内直连：默认 DIRECT。
+  # 8) 国内直连：默认 DIRECT。
   - name: 🇨🇳 国内直连
     type: select
     proxies:
       - DIRECT
 
-  # 8) 广告拦截：默认 REJECT，可手选 DIRECT。
+  # 9) 广告拦截：默认 REJECT，可手选 DIRECT。
   - name: 🛑 广告拦截
     type: select
     proxies:
       - REJECT
+      - DIRECT
+
+  # 10) 漏网之鱼：最后兜底，默认跟随 🚀 节点选择，也可手选自动选择或 DIRECT。
+  - name: 🐟 漏网之鱼
+    type: select
+    proxies:
+      - 🚀 节点选择
+      - ♻️ 自动选择
       - DIRECT
 
 # ---------------------------------------------------------------------------
@@ -264,6 +281,16 @@ rule-providers:
     path: ./providers/cn-ip.mrs
     interval: 86400
 
+  # 国外非 AI：MetaCubeX 的 geolocation-!cn（非中国站点/服务）。
+  # AI、广告、个人、国内直连规则均在它之前匹配，因此这里承接剩余可识别的国外非 AI 流量。
+  foreign-nonai:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/geolocation-!cn.mrs"
+    path: ./providers/foreign-nonai.mrs
+    interval: 86400
+
 # ---------------------------------------------------------------------------
 # 4. 规则（首条命中即停止）
 # ---------------------------------------------------------------------------
@@ -312,10 +339,14 @@ rules:
   - RULE-SET,private-ip,🏡 自建直连,no-resolve
 
   # ======================== 4. 国内直连（域名 + IP 同一类） ==================
-  # 国内域名与国内 IP 同属“国内直连”；未收录于 cn-site 的域名按普通流量走默认出口。
+  # 国内域名与国内 IP 同属“国内直连”；未收录于 cn-site 的域名继续交给后续国外非AI/漏网规则。
   - RULE-SET,cn-site,🇨🇳 国内直连
   - RULE-SET,cn-ip,🇨🇳 国内直连,no-resolve
 
-  # ======================== 5. 漏网之鱼 = 默认节点选择 =======================
-  # 未命中前面的流量走 🚀 节点选择；其默认第一项为 ♻️ 自动选择。
-  - MATCH,🚀 节点选择
+  # ======================== 5. 国外非 AI ====================================
+  # 可识别的非中国站点/服务；AI/广告/个人/国内已在前面的规则先行命中。
+  - RULE-SET,foreign-nonai,🌍 国外非AI
+
+  # ======================== 6. 漏网之鱼 = 最终兜底 ==========================
+  # 未命中前面所有规则的流量走 🐟 漏网之鱼；其默认第一项为 🚀 节点选择。
+  - MATCH,🐟 漏网之鱼

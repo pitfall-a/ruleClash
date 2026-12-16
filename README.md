@@ -7,20 +7,22 @@
 - **现有订阅转换链路**：`config.ini`（ACL4SSR / subconverter 外部配置，已按新结构重写）
 - **原生 Mihomo 链路**：`mihomo/config.example.yaml`
 
-两条入口都只生成 8 个清晰策略组，**不再展示任何地区/家宽/非家宽节点池**。
+两条入口都只生成 10 个清晰策略组，**不再展示任何地区/家宽/非家宽节点池**。
 
-## 策略组（共 8 个）
+## 策略组（共 10 个）
 
 | 图标策略组 | 类型 | 说明 |
 | --- | --- | --- |
-| `🚀 节点选择` | select | 漏网之鱼的默认出口；选项 `[♻️ 自动选择, DIRECT]`，默认自动选择 |
+| `🚀 节点选择` | select | 默认出口选择器；选项 `[♻️ 自动选择, DIRECT]`，默认自动选择 |
 | `♻️ 自动选择` | url-test | 自动选择全部普通节点，排除 WireGuard 与香港；300s 复测、`tolerance: 600ms` |
 | `🤖 AI` | select | 只列出**家宽节点**（名称含 `家宽/家庭/住宅/residential/home/broadband/ISP`），排除 WireGuard 与香港；手动固定一个节点并持久化，不自动切换、不跨地区。**AI 共享周边（原 AI-EDGE）规则直接包含在本组** |
+| `🌍 国外非AI` | select | 承接可识别的国外非 AI 流量（上游 `geolocation-!cn`）；选项 `[🚀 节点选择, ♻️ 自动选择, DIRECT]`，默认跟随 `🚀 节点选择` |
 | `🏠 HomeWireGuard` | select | 个人 Home WireGuard 内网节点，按 `WireGuard / WG` 筛选 |
 | `🇺🇸 美国专属` | select | 个人特殊出口（Google Voice 等），美国普通节点，排除 WireGuard 与香港 |
 | `🏡 自建直连` | select | 个人自建站点与基础内网/保留地址，`DIRECT` |
 | `🇨🇳 国内直连` | select | 国内域名与国内 IP，`DIRECT` |
 | `🛑 广告拦截` | select | 默认 `REJECT`，可在客户端改选 `DIRECT` |
+| `🐟 漏网之鱼` | select | 最终兜底；选项 `[🚀 节点选择, ♻️ 自动选择, DIRECT]`，默认跟随 `🚀 节点选择` |
 
 - **图标清晰**：每个策略组都有语义化 emoji 前缀，参考活跃 ACL4SSR 模板的图标/分组习惯；原生模板同时保留地区识别正则用于节点筛选。
 - **不再展示家宽/非家宽分组**：家宽仅作为 `🤖 AI` 的候选筛选条件；非家宽与家宽都统一参与 `♻️ 自动选择` 自动测速，不生成 `*-家宽`、`*-非家宽` 策略组。
@@ -43,7 +45,9 @@
    - 基础内网/保留地址（上游 `private`）→ `🏡 自建直连`
 4. **国内直连** → `🇨🇳 国内直连`
    - 国内域名 + 国内 IP 属于同一类；国内 AI（DeepSeek、豆包、Kimi、通义、智谱等）不设 AI 规则，走这里或默认出口正常流量
-5. **漏网之鱼** → `🚀 节点选择`（默认第一项 `♻️ 自动选择`；其默认再走自动选择的最优节点）
+5. **国外非 AI** → `🌍 国外非AI`
+   - 上游 MetaCubeX `geolocation-!cn`（约 27,278 条非中国站点/服务）；AI、广告、个人、国内直连已在前面的规则先行匹配，这里承接 Google、GitHub、YouTube 等剩余国外非 AI 流量
+6. **漏网之鱼** → `🐟 漏网之鱼`（默认 `🚀 节点选择` → 默认 `♻️ 自动选择`）
 
 ## 两条入口与规则来源
 
@@ -64,14 +68,15 @@
 
 - 规则集使用 MetaCubeX `meta` 分支的 MRS（`behavior: domain/ipcidr`），由 Mihomo 运行时经 `gh-proxy.org` 拉取并自动更新。
 - `♻️ 自动选择` 使用 `url-test`，`tolerance: 600ms`、`timeout: 5000ms`、`expected-status: 204`、`lazy: true`、`max-failed-times: 2`。
+- 新增规则集 `foreign-nonai` 读取 MetaCubeX `geolocation-!cn.mrs`；最终规则 `MATCH,🐟 漏网之鱼`。
 
 ### 现有 ACL4SSR / subconverter：[config.ini](config.ini)
 
 - 直接沿用你现有 subconverter / sub.v1.mk 订阅转换流程；`config.ini` 已重写，不再引用旧的 nodeSelect/微软/媒体等列表。
 - 规则直接复用上游：
-  - MetaCubeX YAML（`clash-domain:` / `clash-ipcidr:`）：AI、Apple Intelligence、hCaptcha、广告、private、国内 IP；
+  - MetaCubeX YAML（`clash-domain:` / `clash-ipcidr:`）：AI、Apple Intelligence、hCaptcha、广告、private、国内 IP、国外非 AI `geolocation-!cn`；
   - 国内域名：ACL4SSR `ChinaDomain.list`（734 条，轻量稳定；MetaCubeX 的 11 万条 `cn.yaml` 在 subconverter 默认下载超时下会偶发失败）。
-  - 个人规则与 AI 共享校验为内联 `[]` 规则；`[]FINAL` 生成 `MATCH,🚀 节点选择`。
+  - 个人规则与 AI 共享校验为内联 `[]` 规则；`[]FINAL` 生成 `MATCH,🐟 漏网之鱼`。
 - 与原生模板差异：subconverter 生成的 IP 规则不带 `no-resolve`；输出组只保留转换器支持的 `interval`/`tolerance` 字段，原生模板中的 `expected-status`/`lazy`/`max-failed-times` 不经过转换器。
 
 ## 节点筛选约定
@@ -86,8 +91,8 @@
 
 | 路径 | 说明 |
 | --- | --- |
-| `config.ini` | 现有 ACL4SSR / subconverter 外部配置（已同步新结构，8 个策略组） |
-| `mihomo/config.example.yaml` | 原生 Mihomo 模板（同口径 8 个策略组） |
+| `config.ini` | 现有 ACL4SSR / subconverter 外部配置（已同步新结构，10 个策略组） |
+| `mihomo/config.example.yaml` | 原生 Mihomo 模板（同口径 10 个策略组） |
 | `docs/AI规则审查与重构.md` | 现状审计、上游调研、设计决策、验证记录与风险 |
 | `rule/*.list`、`itvlist.txt` | 旧版手工规则与无关 IPTV 历史文件，已不被新配置引用；仅保留作回滚 |
 | `.gitignore` | 忽略本地订阅地址、运行缓存与下载的规则/节点 |
