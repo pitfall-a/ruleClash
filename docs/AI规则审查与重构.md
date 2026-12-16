@@ -15,7 +15,7 @@
    - 旧配置 AI 组排在微软、广告、国外媒体、国内媒体、电报、节点选择、苹果之后；将来即使补全 AI 列表，只要域名先被前面的宽规则捕获，仍不会进 AI 组。
 2. **旧配置手工维护量偏大，且已有明显漂移和冗余。** 本地被引用的 8 个列表共 677 条规则，其中公开服务列表占大头；另有 3 个列表共 865 条规则和 448 行 IPTV 源完全未被引用。旧 `domesticMedia`、`globalReject`、`globalMedia` 与上游高度重叠，继续自维护只会持续分叉。
 3. **热门不等于仍可依赖。** 截至审查日，`blackmatrix7/ios_rule_script` 已被归档，AI 规则文件多数停留在 2025-06；`ACL4SSR/ACL4SSR` 仍活跃，但属于旧 subconverter 外部配置生态。最适合原生 Mihomo 的活跃规则源是 `MetaCubeX/meta-rules-dat` 的 `meta` 分支。第二轮按“海外 AI + 独立 Apple Intelligence、国内 AI 走正常流量”收敛后，默认 AI 并集为 **258 条**（海外聚合 239 + 俄语区 14 + Apple Intelligence 5）；国内 AI 聚合 131 条不再启用。
-4. **已交付新方案** [`mihomo/config.example.yaml`](../mihomo/config.example.yaml)：
+4. **已交付新方案**：原生模板 [`mihomo/config.example.yaml`](../mihomo/config.example.yaml) + 同步重写的现有订阅转换配置 [`config.ini`](../config.ini)：
    - 使用原生 `rule-providers`（MRS），海外 AI 规则最先匹配：`ai-overseas`（239）→ `AI`、`ai-ru`（14）→ `AI`，Apple Intelligence 作为单独规则 `ai-apple-intelligence`（5）→ `AI`；
    - **国内 AI 不设 AI 规则**：DeepSeek、豆包、Kimi、通义、智谱等继续向下走正常流量，实测由 `cn-site` 直连；
    - **AI 周边分两类**：AI 自有/专属认证、CDN、API 等已多含于上游海外聚合；hCaptcha、Cloudflare Challenge、OpenAI 使用的 WorkOS 精确主机等跨行业共享校验交给独立的 `AI-EDGE` 组，默认跟随 `AI` 出口，可一键改回 `PROXY`/`DIRECT`；
@@ -25,7 +25,8 @@
    - **`PROXY` 本身改为自动选择组**（`url-test`），覆盖全部普通节点并排除 WireGuard，`tolerance: 600ms`；不再单设重复的「测速」组，也没有候选菜单。漏网之鱼直接由 `PROXY` 自动选节点，不再能改成某个地区池或 `DIRECT`；
    - 广告、内网、国内域名、国内 IP 复用上游；本地保留 HomeWireGuard、自建站点、Google Voice 等 4 条个人规则，加 7 条显式共享校验主机 + 1 个上游 hCaptcha 规则集；
    - 已通过官方内核配置校验、节点池结构断言（24 个地区/家宽池成员正确、AI 仅含 11 个明确地区的家宽池、香港节点不出现在任何组）与 **82/82** 条路由分类断言（AI 36/36、国内正常流量 9/9、AI-EDGE 10/10）。
-5. **旧配置与旧文件未删除、未改写**，避免破坏现有订阅转换；新方案是并行推荐路径，稳定后可再决定旧文件归档或移除。
+   - **`config.ini` 已同步重写**：现有 ACL4SSR/subconverter 链路不再读取旧的 nodeSelect/微软/媒体等规则，改用 MetaCubeX YAML（`clash-domain`/`clash-ipcidr`）+ ACL4SSR ChinaDomain，并生成同口径的 `PROXY`/`AI`/`AI-EDGE`/`HomeWireGuard`/`US` 与 24 个节点池；已用 subconverter `v0.9.0` 本地生成并校验，详见 4.7。
+5. **旧的手工规则文件未删除**：`rule/*.list` 与 `itvlist.txt` 保留作回滚，但已不被新 `config.ini` 引用；`config.ini` 本身已重写生效。
 
 ---
 
@@ -102,7 +103,7 @@
 | [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat) | 21,230 | 2026-12-15 | GPL-3.0 | **活跃**；geosite/geoip 数据库与规则源，不是即插即用的 AI 分类 provider；MetaCubeX 的数据与其同源。 |
 | [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community) | 10,159 | 2026-12-16 | MIT | **活跃**；AI 分类的源数据仓库（含 `category-ai-!cn`、`category-ai-cn` 等），需编译/转换后才能给 Mihomo 用，MetaCubeX 已提供现成产物。 |
 | [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) | 36,707 | 2026-12-15 | 内核 `Meta`/tag 为 GPL-3.0 | 官方内核，稳定版 `v1.19.35`（2026-12-12）。原生支持 `rule-providers` 的 `domain/ipcidr/classical` 与 `yaml/text/mrs`；其中 **MRS 仅支持 domain/ipcidr**。本次用其官方发布二进制做实测。 |
-| [tindy2013/subconverter](https://github.com/tindy2013/subconverter) | 17,133 | 2026-07-09 | GPL-3.0 | 规则转换工具而非规则源；最新 release 2024-04-08，维护节奏偏慢。旧 `config.ini` 的消费者，新方案不再依赖。 |
+| [tindy2013/subconverter](https://github.com/tindy2013/subconverter) | 17,133 | 2026-07-09 | GPL-3.0 | 规则转换工具而非规则源；最新 release 2024-04-08，维护节奏偏慢。`config.ini` 的消费者；已同步重写 `config.ini` 以兼容现有订阅转换链路，原生模板不依赖它。 |
 
 ### 3.1 为什么选 MetaCubeX 的海外宽口径聚合集
 
@@ -246,11 +247,26 @@ MATCH                           → PROXY    # 漏网之鱼 = 默认出口组
 - **加自建 AI 网关**：在 `rules:` 最顶部添加 `- DOMAIN-SUFFIX,ai.example.com,AI`（模板已有注释示例）。
 - **加个人直连**：在个人定制区添加 `- DOMAIN-SUFFIX,example.com,DIRECT`。
 - **加特殊出口**：仿照 `US` 组与 `voice.google.com` 规则。
-- **调整节点分类**：补充各池 `filter`/`exclude-filter` 的地区/家宽关键字；新增地区可复制一池并加入 `AI`（如需作为家宽候选）与 `PROXY` 选项。
+- **调整节点分类**：原生模板补充各池 `filter`/`exclude-filter` 的地区/家宽关键字；新增地区可复制一组家宽/非家宽池、加入 `AI`（如需作为 AI 候选），并把新地区加入 `其他-*` 与 `PROXY` 的排除/匹配规则；`config.ini` 同步修改对应 `custom_proxy_group` 正则即可。
 - **调整动态切换**：修改 `PROXY` 与节点池的 `tolerance`（迟滞毫秒数，当前 600）、`interval`、`timeout`、`max-failed-times`。AI 组本身保持 select，不加入 `PROXY` 或跨地区池即可维持大地区稳定。
 - **调整共享校验策略**：不需要改规则，在策略组把 `AI-EDGE` 选为 `AI`（默认，与 AI 同出口）、`PROXY` 或 `DIRECT`；遇到新的共享检测/登录主机时，在模板 `AI-EDGE` 规则区添加精确 `DOMAIN`，并记录来源与复核日期。
 - **需要更精细的 AI 粒度**：模板注释保留细分分类文件名与切换说明；关闭宽口径聚合与 Apple Intelligence、启用细分文件即可，但会漏掉只在宽口径中出现的 Mistral/OpenRouter/Midjourney 等，默认不推荐。
 - **订阅地址隔离**：模板中只有一处占位 `proxy-providers.subscription.url`；复制为 `config.local.yaml` 后填写，该文件被 `.gitignore` 忽略，避免把私有订阅提交到公开仓库。
+
+### 4.7 `config.ini`（ACL4SSR / subconverter）同步实现
+
+现有订阅转换链路读取的是 `config.ini`，因此该文件已重写，不再是旧版配置：
+
+- **规则来源**：subconverter 原生支持 `clash-domain:` / `clash-ipcidr:` 读取 Clash payload YAML，所以 `config.ini` 直接引用 MetaCubeX 同一批上游 YAML：
+  - `ruleset=AI,clash-domain:.../category-ai-!cn.yaml,86400`、`category-ai-ru.yaml`、`apple-intelligence.yaml`；
+  - `ruleset=AI-EDGE,clash-domain:.../hcaptcha.yaml,86400`，再以 `[]DOMAIN` 内联 Cloudflare Challenge 与 WorkOS 精确主机；
+  - `ruleset=REJECT,clash-domain:.../category-ads-all.yaml,86400`；
+  - 内网 `private.yaml`；国内 IP `geoip/cn.yaml`；
+  - 国内域名改用 ACL4SSR `ChinaDomain.list`（734 条）：MetaCubeX `cn.yaml` 有 11 万条、约 2.3MB，实测 subconverter 默认下载超时会偶发拉取失败，改用轻量活跃上游列表更稳；国内 IP 继续用 MetaCubeX `geoip/cn.yaml` 兜底。
+  - 个人规则与共享校验为内联 `[]` 规则；末尾 `ruleset=PROXY,[]FINAL` 生成 `MATCH,PROXY`。
+- **策略组**：`PROXY`（url-test 全部普通节点、排除 WireGuard 与香港、300s、迟滞 600ms）、`AI`（select 仅 11 个家宽池）、`AI-EDGE`（select AI/PROXY/DIRECT）、`HomeWireGuard`、`US`、11 个地区 × 家宽/非家宽 + 其他 × 2 = 24 个 url-test 池（180s、迟滞 600ms）。正则通过 lookahead 实现多条件筛选与排除。
+- **与原生模板的差异**：subconverter 生成的 IP 规则不带 `no-resolve`；输出的 url-test 组仅保留其支持的 `interval` / `tolerance`，`expected-status` / `lazy` / `max-failed-times` 等原生细项不会出现在转换结果中。核心规则顺序、大类分组、节点池与迟滞阈值一致。
+- **验证**：用 subconverter `v0.9.0` 对 28 个模拟节点（含 2 个香港、2 个 WireGuard）本地生成，耗时约 3.5s、无 warnings/errors；产出 7,423 条规则、29 个策略组；断言 24 个池成员、PROXY 仅 24 个普通节点、AI 仅 11 个家宽池、香港不出现于任何组、`MATCH,PROXY` 结尾；生成的 YAML 通过 Mihomo `-t` 校验。
 
 ---
 
@@ -320,7 +336,7 @@ MATCH                           → PROXY    # 漏网之鱼 = 默认出口组
 ### 5.3 未验证/不在本次保证范围
 
 - 未使用你的真实订阅与真实代理节点，因此未验证节点可用性、实际访问速度、TUN/系统代理接管、客户端 GUI 兼容性差异。
-- 未运行旧 subconverter 链路重新生成旧配置（旧文件保持原样）；旧配置结论来自静态规则、快照与顺序分析。
+- 已用 subconverter `v0.9.0` 本地验证新 `config.ini` 生成（详见 4.7），但未通过你的真实 sub.v1.mk 转换服务或真实订阅跑端到端；旧配置结论来自静态规则、快照与顺序分析，旧 `rule/*.list` 未再被新 `config.ini` 使用。
 - 上游为滚动数据，条数与具体域名以后可能变化；本报告的数字是 2026-12-16 快照。
 
 ---
@@ -329,8 +345,8 @@ MATCH                           → PROXY    # 漏网之鱼 = 默认出口组
 
 1. 按 [README](../README.md) 复制模板为 `config.local.yaml`，只替换订阅地址，在 Mihomo 兼容客户端导入或先用 `mihomo -t` 校验。
 2. 启动后检查各节点池是否按预期列出节点：若某地区/家宽池为空（显示 COMPATIBLE），说明订阅节点命名未命中正则，按 4.4 补充关键字；随后在 `AI` 组选择一个非空的「地区-家宽」池（如 `美国-家宽`），确认 `AI-EDGE` 默认跟随 `AI`。`PROXY` 已为自动选择，无需也无法从菜单改选；若普通流量要固定某地区池，需要自行调整规则目标或把 `PROXY` 改回 select。
-3. 观察几天确认新配置满足需求后，再考虑旧文件处置（当前为安全回滚均保留）：
-   - 将旧 `config.ini`、`rule/*.list` 归档到 `legacy/` 或删除，并同步更新依赖旧 raw URL 的订阅转换配置；
+3. 观察几天确认新配置满足需求后，再考虑历史文件处置（当前为安全回滚保留；`config.ini` 已更新并生效）：
+   - 将已不再被引用的旧 `rule/*.list` 归档到 `legacy/` 或删除；
    - 删除未引用的过期副本 `rule/domesticMedia.list`、`rule/globalMedia.list`、`rule/globalReject.list`；
    - 将 `itvlist.txt` 移到独立直播源仓库或删除，并为其配置 `.gitignore`，不要与代理规则混放。
 4. 若你依赖的公开 AI 服务以后未被上游覆盖：优先向上游 `v2fly/domain-list-community` / `MetaCubeX/meta-rules-dat` 提 PR；短期确需自救时，才在本仓库最顶部 AI 区块加一条最小域名规则，并记录复核日期。

@@ -2,7 +2,7 @@
 
 个人 Clash / Mihomo 规则配置仓库。
 
-当前推荐使用 **海外 AI 优先的原生 Mihomo 配置**：公开规则尽量复用活跃上游，本仓库只维护个人站点、自建服务、特殊分流与少量 AI 共享校验端点；海外 AI（含独立的 Apple Intelligence）排在所有其他规则之前，国内 AI 不进 AI 规则，按正常流量处理。
+当前方案为 **海外 AI 优先**：公开规则尽量复用活跃上游，本仓库只维护个人站点、自建服务、特殊分流与少量 AI 共享校验端点；海外 AI（含独立的 Apple Intelligence）排在所有其他规则之前，国内 AI 不进 AI 规则，按正常流量处理。仓库同时提供两条同口径入口：**现有 subconverter 订阅转换链路读取 [`config.ini`](config.ini)**，**原生 Mihomo 用户使用 [`mihomo/config.example.yaml`](mihomo/config.example.yaml)**。
 
 ## 快速开始（Mihomo / Clash.Meta）
 
@@ -29,6 +29,19 @@
    - 地区节点池（`台湾-家宽`、`台湾-非家宽`、`日本-家宽` … `其他-非家宽`）：池内 `url-test` + 600ms 迟滞；供 AI 选择及作为独立策略组按需选用。
    - `HomeWireGuard`：个人 Home WireGuard 节点手选组；`US`：Google Voice 等特殊站点的美国节点手选组。
    - 规则大类：广告 `REJECT`；个人/特殊（含内网与 HomeWireGuard）直连或专用出口；国内直连（域名 + IP 同一类）；其余 `MATCH → PROXY`。
+
+## 现有订阅转换（ACL4SSR / config.ini）
+
+[`config.ini`](config.ini) 已同步重写为与原生模板同口径的新结构，不再使用旧的 nodeSelect/微软/媒体手工规则：
+
+- 规则来源：
+  - 海外 AI / 俄语区 AI / Apple Intelligence / hCaptcha / 广告：直接引用 MetaCubeX 的 `clash-domain:` YAML（`category-ai-!cn`、`category-ai-ru`、`apple-intelligence`、`hcaptcha`、`category-ads-all`）；
+  - 国内域名：ACL4SSR 的 `ChinaDomain.list`（734 条；MetaCubeX 的 11 万条 `cn.yaml` 在 subconverter 默认下载超时下会偶发失败，故本链路改用轻量上游列表）；国内 IP：MetaCubeX `geoip/cn.yaml`（`clash-ipcidr:`）；
+  - 内网/保留地址：MetaCubeX `private.yaml`（domain 与 ipcidr）；
+  - 个人规则与 AI 共享校验：HomeWireGuard 内网、自建直连、Google Voice、Cloudflare Challenge、WorkOS 精确主机等内联 `[]` 规则；AI-EDGE 与原生模板一致。
+- 策略组：`PROXY`（url-test 自动选择全部普通节点，排除 WireGuard 与香港，迟滞 600ms）、`AI`（select 仅 11 个地区家宽池）、`AI-EDGE`（select AI/PROXY/DIRECT）、`HomeWireGuard`、`US`、以及 24 个 `地区-家宽/非家宽` url-test 池（迟滞 600ms）。
+- 与原生模板的差异：subconverter 生成的 IP 规则不带 `no-resolve`；其生成的 url-test 组只体现 `interval`/`tolerance` 等支持的字段，`expected-status`/`lazy`/`max-failed-times` 等原生细项不经过转换器。核心分流、节点池与迟滞阈值一致。
+- 本地用 subconverter `v0.9.0` 对 28 个模拟节点（含 2 个香港节点与 2 个 WireGuard）实测生成成功：产出 29 个策略组、MATCH→PROXY、24 个普通节点自动选择，生成配置通过 Mihomo `-t` 校验。
 
 ## 节点分组与动态切换策略
 
@@ -82,9 +95,10 @@
 
 | 路径 | 说明 |
 | --- | --- |
-| `mihomo/config.example.yaml` | 推荐的新配置模板：AI 独立策略组 + 上游规则集 + 个人覆盖 |
+| `mihomo/config.example.yaml` | 原生 Mihomo 配置模板：AI 独立策略组 + 上游规则集 + 个人覆盖 |
+| `config.ini` | 现有 ACL4SSR / subconverter 外部配置，已同步为同口径的新结构 |
 | `docs/AI规则审查与重构.md` | 现状审计、开源规则调研、设计决策、验证结果与风险说明 |
-| `config.ini`、`rule/*.list`、`itvlist.txt` | 旧版 ACL4SSR / subconverter 配置与历史文件，尚未删除以免影响现有订阅；仅作回滚兼容，不再建议扩展 |
+| `rule/*.list`、`itvlist.txt` | 旧版手工规则与无关 IPTV 历史文件，已不被新 `config.ini` 引用；暂保留作回滚，不再建议扩展 |
 
 ## 定制规则
 
@@ -102,4 +116,4 @@
 
 ## 上游与许可
 
-规则集来自 [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) 的 `meta` 分支（GPL-3.0），由 Mihomo 运行时拉取，不在本仓库再分发。旧版规则还引用了 ACL4SSR/ACL4SSR（CC-BY-SA-4.0）等上游，详见审查报告。
+原生模板规则集来自 [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) 的 `meta` 分支（GPL-3.0），由 Mihomo 运行时拉取；`config.ini` 通过 subconverter 拉取同一上游 YAML，并额外引用 [ACL4SSR/ACL4SSR](https://github.com/ACL4SSR/ACL4SSR)（CC-BY-SA-4.0）的 `ChinaDomain.list`。本仓库不再分发上游规则数据，详见审查报告。
