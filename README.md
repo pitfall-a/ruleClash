@@ -8,17 +8,18 @@
 - **现有订阅转换链路**：`config.ini`（ACL4SSR / subconverter 外部配置，已按新结构重写）
 - **原生 Mihomo 链路**：`mihomo/config.example.yaml`
 
-两条入口都只有 **9 个顶层图标策略组**；「地区 × 家宽/非家宽」池作为**嵌套子池**存在，供 `🚀 节点选择`、`🤖 AI`、`🇺🇸 美国专属` 内部选择，不单独平铺在顶层。
+三条入口都只有 **10 个顶层图标策略组**；「地区 × 家宽/非家宽」池作为**嵌套子池**存在，供 `🚀 节点选择`、`🤖 AI`、`🇺🇸 美国专属` 内部选择，不单独平铺在顶层。
 
-> 重要区别：**原生 Mihomo 模板**用 `hidden: true` 真正隐藏 24 个子池（主界面只看到 9 个顶层组）；**subconverter 不支持 hidden 字段**，因此经 `config.ini` 转换出的 YAML 中这 24 个池仍会作为策略组出现，但同样已挂到三个上层选择器内部。
+> 重要区别：**原生 Mihomo 模板**用 `hidden: true` 真正隐藏 24 个子池（主界面只看到 10 个顶层组）；**subconverter 不支持 hidden 字段**，因此经 `config.ini` 转换出的 YAML 中这 24 个池仍会作为策略组出现，但同样已挂到三个上层选择器内部。
 
-## 策略组（共 9 个）
+## 策略组（共 10 个）
 
 | 图标策略组 | 类型 | 说明 |
 | --- | --- | --- |
 | `🚀 节点选择` | select | 默认出口选择器；选项 `[♻️ 自动选择, 全部 24 个隐藏/嵌套池, DIRECT]`，默认自动选择 |
 | `♻️ 自动选择` | url-test | 自动选择全部普通节点，排除 WireGuard 与香港；300s 复测、`tolerance: 600ms` |
 | `🤖 AI` | select | 只在 11 个明确地区的「地区-家宽」子池中手选；池内在同地区家宽节点间按 600ms 迟滞切换，不跨地区。**AI 共享周边（原 AI-EDGE）规则直接包含在本组** |
+| `🍎 苹果服务` | select | 普通 Apple 服务（App Store、iCloud、Apple Music、推送等，MetaCubeX 独立分类 `apple`，1,669 条）；默认 `DIRECT`，可手选 `🚀 节点选择` / `♻️ 自动选择`；Apple Intelligence 仍由前面的 AI 规则优先命中 |
 | `🌍 国外非AI` | select | 承接可识别的国外非 AI 流量（上游 `geolocation-!cn`）；选项 `[🚀 节点选择, ♻️ 自动选择, DIRECT]`，默认跟随 `🚀 节点选择` |
 | `🏠 HomeWireGuard` | select | 个人 Home WireGuard 内网节点，按 `WireGuard / WG` 筛选 |
 | `🇺🇸 美国专属` | select | 个人特殊出口（Google Voice 等）：内部选 `🇺🇸 美国-家宽` / `🇺🇸 美国-非家宽` 子池 |
@@ -40,16 +41,22 @@
    - **AI 共享周边直接进 `🤖 AI`**：hCaptcha（上游 `hcaptcha`）、`challenges.cloudflare.com`、OpenAI 使用的 6 个 WorkOS 精确主机；不再单列 `AI-EDGE` 策略组。
 2. **广告拦截** → `🛑 广告拦截`
    - 上游 `category-ads-all`（916 条）
-3. **个人/特殊（含内网）**
+3. **Apple 普通服务** → `🍎 苹果服务`（默认 `DIRECT`，可手选代理）
+   - 复用 MetaCubeX 上游独立 geosite 分类 `apple`（1,669 条，覆盖 `apple.com`、`icloud.com`、`mzstatic.com`、`itunes.com`、`apple.com.cn`、`icloud.com.cn` 以及 `apple-cn`、`icloud`、`itunes` 子类中的域名）；
+   - 恢复旧版「苹果服务默认直连」行为：普通 Apple 流量不会再落入 `geolocation-!cn` → `🌍 国外非AI` → `🚀 节点选择` 经代理，避免开启 VPN 时 App Store、iCloud、Apple Music、推送等异常；
+   - Apple Intelligence 的 5 条（`apple-relay.*`、`gspe1-ssl.ls.apple.com`）仍在最前面的 AI 规则命中，继续走 `🤖 AI`；
+   - 广告拦截排在 Apple 之前，`advertising.apple.com`、`iad.apple.com` 等 Apple 广告域名仍被拦截。
+   - MetaCubeX 同一上游还有更细的独立分类：`apple-cn`（165 条）、`apple@cn`（305 条）、`apple@ads`（5 条）、`icloud`（53 条）、`itunes`（102 条）、`apple-music`（19 条）、`apple-tvplus`（8 条）、`apple-pki`（8 条）、`apple-update`（21 条）、`apple-dev`（47 条）、`apple-podcasts`（4 条）；`apple` 已覆盖它们的实际域名，因此本仓库只启用 `apple` 一个分类。若偏好旧版 ACL4SSR，也可把 `apple` provider 换回 `ACL4SSR/Clash/Apple.list`（29 条，含 Apple IP 段）。
+4. **个人/特殊（含内网）**
    - HomeWireGuard 内网规则来自 [`rule/WireGuard.list`](rule/WireGuard.list)（`10.13.13.0/24`、`fd42:42:42::/48`，`no-resolve`）→ `🏠 HomeWireGuard`；配置只引用该文件
    - 自建 `pitfallok.xyz`（含 `pc.`）→ 直接写 `DIRECT`
    - 美国专属规则来自 [`rule/USAexclusive.list`](rule/USAexclusive.list)（`voice.google.com`）→ `🇺🇸 美国专属`；配置只引用该文件
    - 基础内网/保留地址（上游 `private`）→ 直接写 `DIRECT`
-4. **国内直连** → `🇨🇳 国内直连`
+5. **国内直连** → `🇨🇳 国内直连`
    - 国内域名 + 国内 IP 属于同一类；国内 AI（DeepSeek、豆包、Kimi、通义、智谱等）不设 AI 规则，走这里或默认出口正常流量
-5. **国外非 AI** → `🌍 国外非AI`
-   - 上游 MetaCubeX `geolocation-!cn`（约 27,278 条非中国站点/服务）；AI、广告、个人、国内直连已在前面的规则先行匹配，这里承接 Google、GitHub、YouTube 等剩余国外非 AI 流量
-6. **漏网之鱼** → `🐟 漏网之鱼`（默认 `🚀 节点选择` → 默认 `♻️ 自动选择`）
+6. **国外非 AI** → `🌍 国外非AI`
+   - 上游 MetaCubeX `geolocation-!cn`（约 27,020 条非中国站点/服务）；AI、广告、Apple、个人、国内直连已在前面的规则先行匹配，这里承接 Google、GitHub、YouTube 等剩余国外非 AI 流量
+7. **漏网之鱼** → `🐟 漏网之鱼`（默认 `🚀 节点选择` → 默认 `♻️ 自动选择`）
 
 ## 三条入口与规则来源
 
@@ -96,18 +103,19 @@ Mihomo 客户端导入该链接：完整原生 YAML（主力组合当前节点 +
 - 规则集使用 MetaCubeX `meta` 分支的 MRS（`behavior: domain/ipcidr`），由 Mihomo 运行时经 `gh-proxy.org` 拉取并自动更新；`local-homewg`、`local-us` 两个 classical text 规则集分别引用仓库的 `rule/WireGuard.list`、`rule/USAexclusive.list`。
 - `♻️ 自动选择` 使用 `url-test`，`tolerance: 600ms`、`timeout: 5000ms`、`expected-status: 204`、`lazy: true`、`max-failed-times: 2`。
 - 新增规则集 `foreign-nonai` 读取 MetaCubeX `geolocation-!cn.mrs`；最终规则 `MATCH,🐟 漏网之鱼`。
-- 原生模板中 24 个子池带 `hidden: true`，主界面只显示 9 个顶层组；子池名称与成员规则见模板的“隐藏节点池”区。
+- 原生模板中 24 个子池带 `hidden: true`，主界面只显示 10 个顶层组；子池名称与成员规则见模板的“隐藏节点池”区。
 
 ### 现有 ACL4SSR / subconverter：[config.ini](config.ini)
 
 - 直接沿用你现有 subconverter / sub.v1.mk 订阅转换流程；`config.ini` 已重写，不再引用旧的 nodeSelect/微软/媒体等列表。
-- 组结构与原生模板一致：9 个顶层组 + 24 个 url-test 池；`🚀 节点选择`、`🤖 AI`、`🇺🇸 美国专属` 通过 `[]组名` 引用这些池。
+- 组结构与原生模板一致：10 个顶层组 + 24 个 url-test 池；`🚀 节点选择`、`🤖 AI`、`🇺🇸 美国专属` 通过 `[]组名` 引用这些池。
 - 规则直接复用上游：
   - MetaCubeX YAML（`clash-domain:` / `clash-ipcidr:`）：AI、Apple Intelligence、hCaptcha、广告、private、国内 IP、国外非 AI `geolocation-!cn`；
   - 国内域名：ACL4SSR `ChinaDomain.list`（734 条，轻量稳定；MetaCubeX 的 11 万条 `cn.yaml` 在 subconverter 默认下载超时下会偶发失败）。
+  - Apple 普通服务：MetaCubeX `geosite/apple.yaml`（1,669 条），独立于 `geolocation-!cn`；Apple Intelligence 仍由前面的 MetaCubeX `apple-intelligence` → `🤖 AI` 优先命中。
   - HomeWireGuard 与美国专属的具体规则分别引用仓库中的 `rule/WireGuard.list`、`rule/USAexclusive.list`；AI 共享校验为内联 `[]` 规则；`[]FINAL` 生成 `MATCH,🐟 漏网之鱼`。
 - 与原生模板差异：
-  - subconverter 源码/`v0.9.0` 不支持 `hidden` 字段，因此 24 个子池在转换结果中仍是可见策略组（共 33 个 `proxy-groups` 项），但已被三个上层选择器嵌套引用；要**真正不显示子池**请使用原生 Mihomo 模板；
+  - subconverter 源码/`v0.9.0` 不支持 `hidden` 字段，因此 24 个子池在转换结果中仍是可见策略组（共 34 个 `proxy-groups` 项 = 10 顶层 + 24 子池），但已被三个上层选择器嵌套引用；要**真正不显示子池**请使用原生 Mihomo 模板；
   - 生成的 IP 规则不带 `no-resolve`；输出组只保留 `interval`/`tolerance` 等字段，`expected-status`/`lazy`/`max-failed-times` 不经过转换器。
 
 ## 节点筛选约定
@@ -121,8 +129,8 @@ Mihomo 客户端导入该链接：完整原生 YAML（主力组合当前节点 +
 
 | 路径 | 说明 |
 | --- | --- |
-| `config.ini` | 现有 ACL4SSR / subconverter 外部配置（9 个顶层组 + 24 个嵌套池；受转换器限制池仍可见） |
-| `mihomo/config.example.yaml` | 原生 Mihomo 模板（9 个可见顶层组 + 24 个 `hidden: true` 子池） |
+| `config.ini` | 现有 ACL4SSR / subconverter 外部配置（10 个顶层组 + 24 个嵌套池；受转换器限制池仍可见） |
+| `mihomo/config.example.yaml` | 原生 Mihomo 模板（10 个可见顶层组 + 24 个 `hidden: true` 子池） |
 | `mihomo/substore-profile.yaml` | Sub-Store 托管版模板：无 `proxy-providers`，节点由 Sub-Store 注入，仓库只提供规则/分组/隐藏池 |
 | `docs/AI规则审查与重构.md` | 现状审计、上游调研、设计决策、验证记录与风险 |
 | `rule/*.list`、`itvlist.txt` | 旧版手工规则与无关 IPTV 历史文件，已不被新配置引用；仅保留作回滚 |

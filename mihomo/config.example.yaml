@@ -2,19 +2,21 @@
 # ruleClash · AI-first Mihomo profile
 # ----------------------------------------------------------------------------
 # 设计原则（参考成熟 ACL4SSR 图标/分组惯例；分类少、AI 稳定优先）：
-#   1. 顶层策略组 9 个，全部带清晰图标；另有 24 个「地区 × 家宽/非家宽」子池全部 hidden: true，
+#   1. 顶层策略组 10 个，全部带清晰图标；另有 24 个「地区 × 家宽/非家宽」子池全部 hidden: true，
 #      不单独平铺展示，只嵌套在 🚀 节点选择 / 🤖 AI / 🇺🇸 美国专属 的候选里。
-#      🚀 节点选择、♻️ 自动选择、🤖 AI、🏠 HomeWireGuard、🇺🇸 美国专属、
+#      🚀 节点选择、♻️ 自动选择、🤖 AI、🍎 苹果服务、🏠 HomeWireGuard、🇺🇸 美国专属、
 #      🌍 国外非AI、🇨🇳 国内直连、🛑 广告拦截、🐟 漏网之鱼；自建/内网直接写 DIRECT。
 #   2. 海外 AI + 独立 Apple Intelligence 排最前，AI 共享周边（hCaptcha/Cloudflare/WorkOS）
 #      直接包含在 AI 规则内，共用 🤖 AI 组，不再单列 AI-EDGE 策略组。
-#   3. 国内 AI 走正常流量；国内域名/IP 同类；国外非 AI 走 🌍 国外非AI；
+#   3. 普通 Apple 服务（App Store/iCloud/Apple Music/推送等）走 🍎 苹果服务，默认 DIRECT，
+#      需要时可手选代理；Apple Intelligence 已由前面的 AI 规则优先命中，不受影响。
+#   4. 国内 AI 走正常流量；国内域名/IP 同类；国外非 AI 走 🌍 国外非AI；
 #      广告、个人/内网各归其组；🐟 漏网之鱼兜底（默认 🚀 节点选择 → ♻️ 自动选择）。
-#   4. ♻️ 自动选择与所有子池均为 url-test：600ms 迟滞，当前节点不可用或最优快超过 600ms 才切换。
-#   5. 🤖 AI 从 11 个明确地区的隐藏「地区-家宽」子池中手选；池内在同地区家宽节点间动态切换，
+#   5. ♻️ 自动选择与所有子池均为 url-test：600ms 迟滞，当前节点不可用或最优快超过 600ms 才切换。
+#   6. 🤖 AI 从 11 个明确地区的隐藏「地区-家宽」子池中手选；池内在同地区家宽节点间动态切换，
 #      不跨地区。🚀 节点选择 嵌套全部 24 个子池；🇺🇸 美国专属 嵌套美国家宽/非家宽两个池。
 #      香港节点整体剔除；WireGuard 节点只进入 🏠 HomeWireGuard。
-#   6. 订阅地址、规则集仍自动更新；本地只保留极少量个人规则与共享校验规则。
+#   7. 订阅地址、规则集仍自动更新；本地只保留极少量个人规则与共享校验规则。
 #
 # 使用前唯一必改项：proxy-providers.subscription.url
 # 建议复制为 config.local.yaml 后再修改（已在 .gitignore 中忽略）。
@@ -144,6 +146,15 @@ proxy-groups:
       - 🇳🇱 荷兰-家宽
       - 🇰🇷 韩国-家宽
       - 🇹🇼 台湾-家宽
+
+  # Apple 服务：默认 DIRECT（恢复旧版 ACL4SSR Apple 分组行为）；需要时可在客户端手选代理。
+  # Apple Intelligence 等 5 条仍由前面的 AI 规则优先命中，不受本组影响。
+  - name: 🍎 苹果服务
+    type: select
+    proxies:
+      - DIRECT
+      - 🚀 节点选择
+      - ♻️ 自动选择
 
   - name: 🌍 国外非AI
     type: select
@@ -645,6 +656,19 @@ rule-providers:
     path: ./providers/ads.mrs
     interval: 86400
 
+  # Apple 普通服务：MetaCubeX 上游独立 geosite 分类 apple（1,669 条，与 config.ini 同源）。
+  # 覆盖 apple.com、icloud.com、mzstatic.com、itunes.com、apple.com.cn 等；apple-intelligence
+  # 的 5 条已由上面的 ai-apple-intelligence 优先命中，不会被本规则抢走。
+  # 普通 Apple 服务（App Store/iCloud/Apple Music/推送等）默认经 🍎 苹果服务 直连，
+  # 避免落入 foreign-nonai 后随 🚀 节点选择 走代理导致不可用。
+  apple:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://gh-proxy.org/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/apple.mrs"
+    path: ./providers/apple.mrs
+    interval: 86400
+
   private-site:
     type: http
     behavior: domain
@@ -739,6 +763,11 @@ rules:
 
   # ======================== 2. 广告拦截 =====================================
   - RULE-SET,ads,🛑 广告拦截
+
+  # ======================== 2b. Apple 服务（默认直连） =======================
+  # Apple Intelligence 已在上方 AI 规则命中；此处承接 App Store/iCloud/Apple Music/推送等
+  # 普通 Apple 服务。旧版 Apple 分组默认 DIRECT；若经代理易出现下载、同步、推送异常。
+  - RULE-SET,apple,🍎 苹果服务
 
   # ======================== 3. 个人/特殊（含内网） ============================
   # 3.1 HomeWireGuard 内网规则来自 rule/WireGuard.list（配置只引用文件），

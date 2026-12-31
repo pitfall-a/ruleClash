@@ -3,7 +3,7 @@
 - 审查日期：2026-12-16（Asia/Shanghai）
 - 审查基线：`main` 分支提交 `50ddec6`
 - 运行时验证：Mihomo `v1.19.35`（官方 release）、subconverter `v0.9.0`
-- 最终口径：**海外 AI 优先、国内 AI 正常流量、Apple Intelligence 独立一条、AI 共享周边包含在 AI 内、香港整体剔除、清晰图标 + 成熟 ACL4SSR 风格策略组、不展示具体家宽/非家宽分组。**
+- 最终口径：**海外 AI 优先、国内 AI 正常流量、Apple Intelligence 独立一条、AI 共享周边包含在 AI 内、香港整体剔除、清晰图标 + 成熟 ACL4SSR 风格策略组、不展示具体家宽/非家宽分组。**（12-31 补充：普通 Apple 服务恢复独立 `🍎 苹果服务` 分组，默认 `DIRECT`，详见文末第九节；以下 12-16 的验证数字为当时基线。）
 
 ---
 
@@ -243,5 +243,23 @@
 - 本仓库历史 `config.ini`、`rule/*.list`、`itvlist.txt`、GitHub API 元数据与提交记录。
 - [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)（`meta` 分支 `geo/geosite`、`geo/geoip`）及 README。
 - [Mihomo 官方文档](https://wiki.metacubex.one/en/config/proxy-groups/)、[rule-providers](https://wiki.metacubex.one/en/config/rule-providers/)、[MetaCubeX/mihomo releases](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.35) 与 `v1.19.35` 源码 `adapter/outboundgroup/urltest.go`。
+
+---
+
+## 九、2026-12-31 补充：恢复 `🍎 苹果服务` 独立分组（默认直连）
+
+- **问题**：12-16 重构只保留了 Apple Intelligence（5 条，指向 `🤖 AI`），普通 Apple 服务落入 `foreign-nonai → 🌍 国外非AI → 🚀 节点选择` 经代理。旧版默认 `DIRECT` 的 `🍎 苹果服务` 分组被移除后，开启 VPN 时 App Store、iCloud 等 Apple 服务出现不可用；实测本机日志中 `🚀 节点选择` 固定的新加坡非家宽池当日多次连接超时。
+- **修复口径**：Apple 服务单独处理，**不并入 `🚀 节点选择`**：
+  - 三条入口（`config.ini`、`mihomo/config.example.yaml`、`mihomo/substore-profile.yaml`）恢复独立顶层分组 `🍎 苹果服务`，类型 `select`，首项/默认 `DIRECT`，可按需手选 `🚀 节点选择` 或 `♻️ 自动选择`；
+  - 规则使用 MetaCubeX 上游独立 geosite 分类 `apple`（1,669 条，native/Sub-Store 为 `apple.mrs`，`config.ini` 为 `clash-domain:.../apple.yaml`），排在 AI 与广告之后、个人/国内/国外规则之前；`apple-intelligence` 的 5 条仍由最前面的 AI 规则命中 `🤖 AI`，广告规则仍在 Apple 之前拦截 Apple 广告域名；
+  - 顶层可见组从 9 个增至 10 个，隐藏子池仍为 24 个；`rule-providers` 从 12 个增至 13 个（新增 `apple`）；`rules` 从 21 条增至 22 条；`config.ini` 的 `proxy-groups` 从 33 项增至 34 项（10 顶层 + 24 子池，subconverter 不支持 hidden）。
+- **上游调研（2026-12-31）**：MetaCubeX `meta-rules-dat` 的 `geo/geosite` 对 Apple 有独立细分：`apple`（1,669 条）、`apple-cn`（165）、`apple@cn`（305，`apple` 子集）、`apple@ads`（5，`apple` 子集）、`apple-intelligence`（5）、`apple-dev`（47）、`apple-music`（19）、`apple-pki`（8）、`apple-podcasts`（4）、`apple-tvplus`（8）、`apple-update`（21）、`icloud`（53，`apple` 子集）、`itunes`（102）。各分类均提供 `.yaml` / `.list` / `.mrs`。ACL4SSR 则有独立的 `Clash/Apple.list`。
+- **选型理由**：选用 MetaCubeX 上游独立的 `apple` 分类而不是 ACL4SSR `Apple.list`：前者 1,669 条现代域名更完整，且与仓库其他规则同源（MRS/YAML 由同一 `meta` 分支滚动更新）；`icloud`（53 条）、`itunes`（102 条）全部被 `apple` 的 `+.apple.com` 等通配覆盖，`apple-cn` 仅多出已被 `.apple.com` 覆盖的精确项，`apple@ads` 的 5 条由更靠前的广告规则拦截；`apple-intelligence` 中 `apple-relay.cloudflare.com`、`apple-relay.fastly-edge.com` 两条不在 `apple` 内，但已由最前面的 AI 规则捕获。旧版 ACL4SSR `Apple.list`（29 条，含 10 条 IP 段及 `akadns.net`、`appstore.com`）可作为备选换回。
+- **验证**：
+  - `mihomo v1.19.34 -t` 对两份模板均通过；
+  - 临时 Mihomo 实例（独立端口、假节点走本机现有代理）加载 13/13 个 rule-providers：apple 1,669、ai-apple-intelligence 5、ai-overseas 257、ai-ru 14、ads 905、foreign-nonai 27020、cn-site 108686、cn-ip 5407、private-site 132、private-ip 28、edge-hcaptcha 3、local-homewg 2、local-us 1；
+  - 实际请求路由：`apps.apple.com`、`www.icloud.com` → `RuleSet(apple)` → `🍎 苹果服务[DIRECT]`；`gspe1-ssl.ls.apple.com` → `RuleSet(ai-apple-intelligence)` → `🤖 AI`；`www.google.com` → `RuleSet(foreign-nonai)` → `🌍 国外非AI`；`advertising.apple.com` → `RuleSet(ads)` → `🛑 广告拦截[REJECT]`；
+  - 备注：`gspe1-ssl.ls.apple.com` 直接 HTTP 探测会超时，这是该主机的正常表现，路由判定本身已命中 `🤖 AI`。
+- **生效方式**：修改 `mihomo/substore-profile.yaml` 并推送到 GitHub 后，Sub-Store 在下一次客户端刷新订阅（`noCache=true`）时拉取新模板；`config.ini` 链路需刷新 subconverter 生成的订阅；原生模板需重新导入。
 - [ACL4SSR/ACL4SSR](https://github.com/ACL4SSR/ACL4SSR)、[Accademia/Clash_Configuration_Template](https://github.com/Accademia/Clash_Configuration_Template)、[blackmatrix7/ios_rule_script](https://github.com/blackmatrix7/ios_rule_script)、[Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules)、[v2fly/domain-list-community](https://github.com/v2fly/domain-list-community)、[tindy2013/subconverter](https://github.com/tindy2013/subconverter)。
 - OpenAI/Claude/Gemini/Copilot/xAI/Perplexity/Devin 官方网络与 allowlist 文档（详见前期调研记录）。
